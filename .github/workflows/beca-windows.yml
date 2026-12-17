@@ -9,8 +9,17 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+      - name: Leer la versión de Beca
+        id: version
+        run: |
+          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = $metadata.packages[0].version
+          if (!$version) { throw "Falta la versión de Beca" }
+          "tag=v$version" >> $env:GITHUB_OUTPUT
       - name: Probar movimiento, recursos y solicitud de energía
         run: cargo test
       - name: Compilar Beca
@@ -20,3 +29,30 @@ jobs:
           name: Beca-Windows-x64
           path: target/release/beca.exe
           if-no-files-found: error
+
+  publicar:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: beca-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Beca-Windows-x64
+      - name: Publicar el ejecutable y el ZIP si la versión es nueva
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "La versión $TAG ya está publicada."
+            exit 0
+          fi
+          zip -j Beca-Windows-x64.zip beca.exe
+          gh release create "$TAG" beca.exe Beca-Windows-x64.zip \
+            --target "$GITHUB_SHA" --title "Beca $TAG · Windows x64" \
+            --notes "Descarga beca.exe y ábrelo en Windows 11 de 64 bits. También puedes extraerlo de Beca-Windows-x64.zip. Un clic sobre Beca pausa Don’t Sleep y el icono junto al reloj lo reactiva."
