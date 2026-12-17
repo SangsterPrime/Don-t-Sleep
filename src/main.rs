@@ -3,6 +3,7 @@ mod art;
 mod desktop;
 mod motion;
 mod tray;
+mod startup;
 
 use art::Art;
 use desktop::{Desktop, Places};
@@ -214,7 +215,19 @@ impl App {
                 self.tick()?;
             } else if msg.hwnd == self.hwnd && msg.message == ACTION {
                 let active = self.since.is_some();
-                let id = if msg.wParam == MENU { self.tray.menu(active, self.mode) } else { msg.wParam as i32 };
+                let id = if msg.wParam == MENU {
+                    let startup = startup::enabled().unwrap_or(false);
+                    let selected = self.tray.menu(active, self.mode, startup);
+                    if selected == tray::STARTUP {
+                        if let Err(e) = startup::set_enabled(!startup) {
+                            error_message(&format!("No se pudo cambiar el inicio con Windows. {e}"));
+                        }
+                        continue;
+                    }
+                    selected
+                } else {
+                    msg.wParam as i32
+                };
                 if !self.action(id)? { break; }
             } else {
                 TranslateMessage(&msg); DispatchMessageW(&msg);

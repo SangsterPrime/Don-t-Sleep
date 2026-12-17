@@ -8,6 +8,7 @@ pub const AUTO: i32 = 2;
 pub const ROAM: i32 = 3;
 pub const LOUNGE: i32 = 4;
 pub const EXIT: i32 = 5;
+pub const STARTUP: i32 = 6;
 
 pub struct Tray { data: NOTIFYICONDATAW }
 
@@ -42,7 +43,7 @@ impl Tray {
         Shell_NotifyIconW(NIM_MODIFY, &self.data);
     }
 
-    pub unsafe fn menu(&self, active: bool, mode: Mode) -> i32 {
+    pub unsafe fn menu(&self, active: bool, mode: Mode, startup: bool) -> i32 {
         let menu = CreatePopupMenu();
         if menu.is_null() { return 0; }
         let action = if active { w!("Desactivar Don’t Sleep") } else { w!("Activar Don’t Sleep") };
@@ -56,6 +57,9 @@ impl Tray {
             let flags = if mode == choice { MF_STRING | MF_CHECKED } else { MF_STRING };
             AppendMenuW(menu, flags, id as usize, label);
         }
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        let flags = if startup { MF_STRING | MF_CHECKED } else { MF_STRING };
+        AppendMenuW(menu, flags, STARTUP as usize, w!("Iniciar con Windows"));
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         AppendMenuW(menu, MF_STRING, EXIT as usize, w!("Salir"));
         let mut pt: POINT = mem::zeroed();
