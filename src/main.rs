@@ -1,0 +1,262 @@
+#![windows_subsystem = "windows"]
+mod art;
+mod desktop;
+mod motion;
+mod tray;
+
+use art::Art;
+use desktop::{Desktop, Places};
+use motion::{pose, Pose};
+use std::{env, fs, io, mem, path::PathBuf, ptr, time::{Duration, Instant}};
+use windows_sys::{w, Win32::{
+    Foundation::*, System::{LibraryLoader::GetModuleHandleW, Power::*, Threading::CreateMutexW},
+    UI::{HiDpi::GetDpiForSystem, Shell::*, WindowsAndMessaging::*},
+}};
+
+use std::sync::atomic::{AtomicU32, Ordering};
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+const REREGISTER: usize = 12;
+const ACTION: u32 = WM_APP + 2;
+const STOP: usize = 10;
+const MENU: usize = 11;
+const TICK: usize = 1;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode { Auto, Roam, Lounge }
+
+impl Mode {
+    fn path() -> Option<PathBuf> {
+        Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Sangster").join("Beca").join("modo.txt"))
+    }
+    fn load() -> Self {
+        match Self::path().and_then(|p| fs::read_to_string(p).ok()).as_deref() {
+            Some("roam") => Self::Roam, Some("lounge") => Self::Lounge, _ => Self::Auto,
+        }
+    }
+    fn save(self) -> io::Result<()> {
+        if let Some(path) = Self::path() {
+            fs::create_dir_all(path.parent().unwrap())?;
+            let tmp = path.with_extension("tmp");
+            fs::write(&tmp, match self { Self::Auto => "auto", Self::Roam => "roam", Self::Lounge => "lounge" })?;
+            fs::rename(tmp, path)?;
+        }
+        Ok(())
+    }
+}
+
+fn error_message(text: &str) {
+    let msg: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    unsafe { MessageBoxW(ptr::null_mut(), msg.as_ptr(), w!("Beca · Don’t Sleep"), MB_OK | MB_ICONERROR); }
+}
+
+// The window procedure only posts requests. Native calls can re-enter it
+// without borrowing or mutating the owning App.
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let action = match msg {
+        m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) => REREGISTER,
+        WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
+        WM_LBUTTONDOWN => STOP,
+        WM_CLOSE => tray::EXIT as usize,
+        WM_DESTROY => { PostQuitMessage(0); return 0; }
+        tray::CALLBACK => match lparam as u32 {
+            WM_LBUTTONUP => tray::TOGGLE as usize,
+            WM_RBUTTONUP | WM_CONTEXTMENU => MENU,
+            _ => return 0,
+        },
+        _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
+    };
+    PostMessageW(hwnd, ACTION, action, 0);
+    0
+}
+
+struct App {
+    hwnd: HWND, art: Art, tray: tray::Tray, desktop: Desktop, dpi: i32, mode: Mode,
+    since: Option<Instant>, places: Option<Places>, last_scan: Option<Instant>,
+    last_shell_check: Option<Instant>, hidden: bool, on_desktop: bool, visible: bool,
+    last: Option<(Pose, i32, i32)>, roam_origin: Option<(i32, i32)>, area: RECT,
+}
+
+impl App {
+    unsafe fn set_active(&mut self, active: bool) -> Result<(), String> {
+        if active == self.since.is_some() { return Ok(()); }
+        let flags = if active { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS };
+        if SetThreadExecutionState(flags) == 0 { return Err("Windows rechazó la solicitud de energía.".into()); }
+        if active {
+            self.since = Some(Instant::now());
+            self.last_shell_check = None;
+            self.last_scan = None;
+            self.places = None;
+            self.roam_origin = None;
+            self.last = None;
+            if SetTimer(self.hwnd, TICK, 140, None) == 0 { return Err("Windows no pudo iniciar la animación.".into()); }
+            self.tick()?;
+        } else {
+            self.since = None;
+            KillTimer(self.hwnd, TICK);
+            ShowWindow(self.hwnd, SW_HIDE);
+            self.visible = false;
+        }
+        self.tray.status(active);
+        Ok(())
+    }
+
+    unsafe fn tick(&mut self) -> Result<(), String> {
+        let Some(start) = self.since else { return Ok(()); };
+        let now = Instant::now();
+        if self.last_shell_check.map_or(true, |t| now.duration_since(t) >= Duration::from_secs(1)) {
+            self.last_shell_check = Some(now);
+            let mut status = 0;
+            SHQueryUserNotificationState(&mut status);
+            let was_hidden = self.hidden;
+            self.hidden = matches!(status, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_BUSY);
+            self.on_desktop = desktop::foreground_is_desktop();
+            if SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut self.area as *mut RECT).cast(), 0) == 0 {
+                return Err(io::Error::last_os_error().to_string());
+            }
+            if self.hidden != was_hidden {
+                let interval = if self.hidden { 1000 } else { 140 };
+                if SetTimer(self.hwnd, TICK, interval, None) == 0 { return Err("Windows no pudo programar la animación.".into()); }
+            }
+        }
+        if self.hidden {
+            if self.visible { ShowWindow(self.hwnd, SW_HIDE); self.visible = false; self.last = None; }
+            return Ok(());
+        }
+        if self.mode != Mode::Lounge && self.last_scan.map_or(true, |t| now.duration_since(t) >= Duration::from_secs(20)) {
+            self.desktop.refresh(); self.last_scan = Some(now);
+        }
+        if let Some(result) = self.desktop.latest() { self.places = result; }
+        let ms = now.duration_since(start).as_millis() as u64;
+        let mut state = pose(ms);
+        let area = self.area;
+        // Use only folders on the same (primary) work area as the pet.
+        let points = self.places.as_ref().map(|all| all.iter().filter(|&&(x,y)|
+            x >= area.left && x < area.right && y >= area.top && y < area.bottom).collect::<Vec<_>>());
+        if state != Pose::Wink && (self.mode == Mode::Lounge ||
+            self.mode == Mode::Auto && points.as_ref().is_some_and(|p| p.is_empty())) {
+            state = Pose::Lounge((ms / 700) % 2 == 0);
+        }
+        let frame = self.art.frame(state);
+        let scale = |n: i32| n * self.dpi / 96;
+        let left = area.left;
+        let top = area.top;
+        let right = (area.right - frame.size.cx).max(left);
+        let bottom = (area.bottom - frame.size.cy).max(top);
+        let corner = ((right - scale(18)).max(left), (bottom - scale(10)).max(top));
+        let (mut x, mut y) = corner;
+        if let Pose::Sprite { offset, .. } = state {
+            x = (x - scale(offset)).max(left);
+            if self.on_desktop {
+                if let Some(points) = points.as_ref().filter(|p| !p.is_empty()) {
+                    let &(fx, fy) = points[(ms / 9500) as usize % points.len()];
+                    let target = ((fx + scale(60)).clamp(left, right), (fy - scale(36)).clamp(top, bottom));
+                    let (px, py) = self.roam_origin.unwrap_or(corner);
+                    let step = scale(10).max(1);
+                    x = (px + (target.0 - px).clamp(-step, step)).clamp(left, right);
+                    y = (py + (target.1 - py).clamp(-step, step)).clamp(top, bottom);
+                    state = if (x,y) != (px,py) {
+                        Pose::Sprite { row: if x < px {1} else {2}, column: ((ms / 160) % 8) as usize, offset: 0 }
+                    } else if (ms / 1500) % 5 == 4 {
+                        Pose::Sprite { row: 3, column: ((ms / 200) % 4) as usize, offset: 0 }
+                    } else {
+                        Pose::Sprite { row: 0, column: ((ms / 440) % 6) as usize, offset: 0 }
+                    };
+                }
+            }
+        }
+        self.roam_origin = Some((x,y));
+        let key = (state,x,y);
+        if self.last != Some(key) {
+            self.art.frame(state).paint(self.hwnd, POINT { x,y })?;
+            self.last = Some(key);
+        }
+        if !self.visible { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); self.visible = true; }
+        Ok(())
+    }
+
+    unsafe fn run(&mut self) -> Result<(), String> {
+        self.set_active(true)?;
+        TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
+        let mut msg: MSG = mem::zeroed();
+        loop {
+            let ret = GetMessageW(&mut msg, ptr::null_mut(), 0, 0);
+            if ret < 0 { return Err(io::Error::last_os_error().to_string()); }
+            if ret == 0 { break; }
+            if msg.hwnd == self.hwnd && msg.message == WM_TIMER && msg.wParam == TICK {
+                self.tick()?;
+            } else if msg.hwnd == self.hwnd && msg.message == ACTION {
+                let active = self.since.is_some();
+                let id = if msg.wParam == MENU { self.tray.menu(active, self.mode) } else { msg.wParam as i32 };
+                match id {
+                    x if x == REREGISTER as i32 => { self.tray.register(); self.tray.status(active); }
+                    tray::EXIT => break,
+                    tray::TOGGLE => self.set_active(!active)?,
+                    x if x == STOP as i32 => self.set_active(false)?,
+                    tray::AUTO | tray::ROAM | tray::LOUNGE => {
+                        self.mode = match id { tray::AUTO => Mode::Auto, tray::ROAM => Mode::Roam, _ => Mode::Lounge };
+                        self.last_scan = None;
+                        if let Err(e) = self.mode.save() { error_message(&format!("El modo se aplicó, pero no se pudo guardar: {e}")); }
+                        self.tick()?;
+                    }
+                    _ => (),
+                }
+            } else {
+                TranslateMessage(&msg); DispatchMessageW(&msg);
+            }
+        }
+        self.set_active(false)
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) { unsafe {
+        if self.since.is_some() { SetThreadExecutionState(ES_CONTINUOUS); }
+        KillTimer(self.hwnd, TICK);
+    } }
+}
+
+unsafe fn launch() -> Result<(), String> {
+    let lock = CreateMutexW(ptr::null(), 0, w!("Local\\Sangster.Beca.DontSleep"));
+    if lock.is_null() { return Err(io::Error::last_os_error().to_string()); }
+    if GetLastError() == ERROR_ALREADY_EXISTS { CloseHandle(lock); return Ok(()); }
+    SetProcessDPIAware();
+    let dpi = GetDpiForSystem().max(96);
+    let art = Art::load(dpi)?;
+    let class = w!("Sangster.Beca.Desktop");
+    let instance = GetModuleHandleW(ptr::null());
+    let mut wc: WNDCLASSW = mem::zeroed();
+    wc.hInstance = instance; wc.lpszClassName = class; wc.lpfnWndProc = Some(window_proc);
+    wc.hCursor = LoadCursorW(ptr::null_mut(), IDC_ARROW);
+    if RegisterClassW(&wc) == 0 { return Err(io::Error::last_os_error().to_string()); }
+    let hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+        class, w!("Beca"), WS_POPUP, 0, 0, 1, 1, ptr::null_mut(), ptr::null_mut(), instance, ptr::null());
+    if hwnd.is_null() { return Err(io::Error::last_os_error().to_string()); }
+    let mut app = App { hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
+        mode: Mode::load(), since: None, places: None, last_scan: None, last_shell_check: None, hidden: false,
+        on_desktop: false, visible: false, last: None, roam_origin: None, area: mem::zeroed() };
+    let result = app.run();
+    drop(app);
+    DestroyWindow(hwnd); CloseHandle(lock);
+    result
+}
+
+fn main() {
+    if let Err(e) = unsafe { launch() } { error_message(&e); }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    #[test]
+    fn embedded_frames_and_power_request_work_on_windows() {
+        let art = Art::load(96).expect("load embedded DIB frames");
+        for state in [Pose::Wink, Pose::Lounge(false), Pose::Lounge(true), pose(3200)] {
+            let size = art.frame(state).size;
+            assert!(size.cx > 0 && size.cy > 0);
+        }
+        unsafe {
+            assert_ne!(SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED), 0);
+            assert_ne!(SetThreadExecutionState(ES_CONTINUOUS), 0);
+        }
+    }
+}

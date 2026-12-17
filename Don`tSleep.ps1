@@ -1,4 +1,4 @@
-# Previene que la PC entre en suspensión o apague la pantalla
+﻿# Previene que la PC entre en suspensión o apague la pantalla
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -9,10 +9,12 @@ public class SleepUtil {
 "@
 
 # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
-$ES_CONTINUOUS_SYSTEM_DISPLAY = [Convert]::ToUInt32("0x80000002", 16)
+$ES_CONTINUOUS_SYSTEM_DISPLAY = [Convert]::ToUInt32("0x80000003", 16)
 $ES_CONTINUOUS = [Convert]::ToUInt32("0x80000000", 16)
 
-[void][SleepUtil]::SetThreadExecutionState($ES_CONTINUOUS_SYSTEM_DISPLAY)
+if ([SleepUtil]::SetThreadExecutionState($ES_CONTINUOUS_SYSTEM_DISPLAY) -eq 0) {
+    throw "Windows no pudo activar la solicitud de energía."
+}
 
 Write-Host "La PC no se dormirá ni apagará la pantalla. Presiona Ctrl+C para detener."
 
