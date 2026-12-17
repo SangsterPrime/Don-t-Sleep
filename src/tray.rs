@@ -9,6 +9,8 @@ pub const ROAM: i32 = 3;
 pub const LOUNGE: i32 = 4;
 pub const EXIT: i32 = 5;
 pub const STARTUP: i32 = 6;
+pub const CHECK_UPDATE: i32 = 7;
+pub const AUTO_UPDATE: i32 = 8;
 
 pub struct Tray { data: NOTIFYICONDATAW }
 
@@ -43,7 +45,20 @@ impl Tray {
         Shell_NotifyIconW(NIM_MODIFY, &self.data);
     }
 
-    pub unsafe fn menu(&self, active: bool, mode: Mode, startup: bool) -> i32 {
+    pub unsafe fn notify(&self, title: &str, text: &str) {
+        let mut data = self.data;
+        data.uFlags = NIF_INFO;
+        data.dwInfoFlags = NIIF_INFO;
+        let mut heading = [0u16; 64];
+        let mut body = [0u16; 256];
+        for (dest, ch) in heading[..63].iter_mut().zip(title.encode_utf16()) { *dest = ch; }
+        for (dest, ch) in body[..255].iter_mut().zip(text.encode_utf16()) { *dest = ch; }
+        data.szInfoTitle = heading;
+        data.szInfo = body;
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+
+    pub unsafe fn menu(&self, active: bool, mode: Mode, startup: bool, updates: &crate::update::Updates) -> i32 {
         let menu = CreatePopupMenu();
         if menu.is_null() { return 0; }
         let action = if active { w!("Desactivar Don’t Sleep") } else { w!("Activar Don’t Sleep") };
@@ -60,6 +75,12 @@ impl Tray {
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         let flags = if startup { MF_STRING | MF_CHECKED } else { MF_STRING };
         AppendMenuW(menu, flags, STARTUP as usize, w!("Iniciar con Windows"));
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        let flags = if updates.automatic { MF_CHECKED } else { MF_STRING };
+        AppendMenuW(menu, flags, AUTO_UPDATE as usize, w!("Actualizar automáticamente"));
+        let label: Vec<u16> = updates.label().encode_utf16().chain(Some(0)).collect();
+        let flags = if updates.busy() { MF_GRAYED } else { MF_STRING };
+        AppendMenuW(menu, flags, CHECK_UPDATE as usize, label.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         AppendMenuW(menu, MF_STRING, EXIT as usize, w!("Salir"));
         let mut pt: POINT = mem::zeroed();

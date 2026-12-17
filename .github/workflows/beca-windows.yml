@@ -22,6 +22,9 @@ jobs:
           "tag=v$version" >> $env:GITHUB_OUTPUT
       - name: Probar movimiento, recursos y solicitud de energía
         run: cargo test
+      - name: Verificar la descarga publicada desde Windows
+        if: github.ref == 'refs/heads/feat/inicio-con-windows'
+        run: cargo test check_public_download -- --ignored
       - name: Compilar Beca
         run: cargo build --release
       - uses: actions/upload-artifact@v4
