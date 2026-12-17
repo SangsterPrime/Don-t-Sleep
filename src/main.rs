@@ -2,6 +2,7 @@
 mod art;
 mod desktop;
 mod motion;
+mod lounge;
 mod tray;
 mod startup;
 mod http;
@@ -75,12 +76,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 }
 
 struct App {
+    lounge: Option<lounge::Lounge>,
     updates: update::Updates,
     restart: Option<update::Restart>,
     hwnd: HWND, art: Art, tray: tray::Tray, desktop: Desktop, dpi: i32, mode: Mode,
     since: Option<Instant>, places: Option<Places>, last_scan: Option<Instant>,
     last_shell_check: Option<Instant>, hidden: bool, on_desktop: bool, visible: bool,
-    last: Option<(Pose, i32, i32)>, roam_origin: Option<(i32, i32)>, area: RECT,
+    last: Option<(Pose, i32, i32)>, walker: motion::Walker, tick_ms: u32, area: RECT,
 }
 
 impl App {
@@ -90,12 +92,13 @@ impl App {
         if SetThreadExecutionState(flags) == 0 { return Err("Windows rechazó la solicitud de energía.".into()); }
         if active {
             self.since = Some(Instant::now());
+            self.lounge = None;
             self.last_shell_check = None;
             self.last_scan = None;
             self.places = None;
-            self.roam_origin = None;
+            self.walker = motion::Walker::default();
             self.last = None;
-            if SetTimer(self.hwnd, TICK, 140, None) == 0 { return Err("Windows no pudo iniciar la animación.".into()); }
+            self.tick_ms = 0;
             self.tick()?;
         } else {
             self.since = None;
@@ -107,6 +110,16 @@ impl App {
         Ok(())
     }
 
+    unsafe fn set_tick_interval(&mut self, interval: u32) -> Result<(), String> {
+        if self.tick_ms != interval {
+            if SetTimer(self.hwnd, TICK, interval, None) == 0 {
+                return Err("Windows no pudo programar la animación.".into());
+            }
+            self.tick_ms = interval;
+        }
+        Ok(())
+    }
+
     unsafe fn tick(&mut self) -> Result<(), String> {
         let Some(start) = self.since else { return Ok(()); };
         let now = Instant::now();
@@ -114,7 +127,6 @@ impl App {
             self.last_shell_check = Some(now);
             let mut status = 0;
             SHQueryUserNotificationState(&mut status);
-            let was_hidden = self.hidden;
             self.hidden = matches!(status, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_BUSY | QUNS_NOT_PRESENT);
             self.on_desktop = desktop::foreground_is_desktop();
             let old_area = self.area;
@@ -125,12 +137,9 @@ impl App {
                 != (self.area.left, self.area.top, self.area.right, self.area.bottom) {
                 self.last_scan = None;
             }
-            if self.hidden != was_hidden {
-                let interval = if self.hidden { 1000 } else { 140 };
-                if SetTimer(self.hwnd, TICK, interval, None) == 0 { return Err("Windows no pudo programar la animación.".into()); }
-            }
         }
         if self.hidden {
+            self.set_tick_interval(1000)?;
             if self.visible { ShowWindow(self.hwnd, SW_HIDE); self.visible = false; self.last = None; }
             return Ok(());
         }
@@ -151,7 +160,10 @@ impl App {
         let points = self.places.as_deref();
         if state != Pose::Wink && (self.mode == Mode::Lounge ||
             self.mode == Mode::Auto && points.as_ref().is_some_and(|p| p.is_empty())) {
-            state = Pose::Lounge((ms / 700) % 2 == 0);
+            let game = self.lounge.get_or_insert_with(|| lounge::Lounge::new(ms));
+            state = Pose::Lounge(game.frame(ms));
+        } else {
+            self.lounge = None;
         }
         let frame = self.art.frame(state);
         let scale = |n: i32| n * self.dpi / 96;
@@ -160,28 +172,23 @@ impl App {
         let right = (area.right - frame.size.cx).max(left);
         let bottom = (area.bottom - frame.size.cy).max(top);
         let corner = ((right - scale(18)).max(left), (bottom - scale(10)).max(top));
-        let (mut x, mut y) = corner;
-        if let Pose::Sprite { offset, .. } = state {
-            x = (x - scale(offset)).max(left);
-            if self.on_desktop {
-                if let Some(points) = points.as_ref().filter(|p| !p.is_empty()) {
-                    let (fx, fy) = points[(ms / 9500) as usize % points.len()];
-                    let target = ((fx + scale(60)).clamp(left, right), (fy - scale(36)).clamp(top, bottom));
-                    let (px, py) = self.roam_origin.unwrap_or(corner);
-                    let step = scale(10).max(1);
-                    x = (px + (target.0 - px).clamp(-step, step)).clamp(left, right);
-                    y = (py + (target.1 - py).clamp(-step, step)).clamp(top, bottom);
-                    state = if (x,y) != (px,py) {
-                        Pose::Sprite { row: if x < px {1} else {2}, column: ((ms / 160) % 8) as usize, offset: 0 }
-                    } else if (ms / 1500) % 5 == 4 {
-                        Pose::Sprite { row: 3, column: ((ms / 200) % 4) as usize, offset: 0 }
-                    } else {
-                        Pose::Sprite { row: 0, column: ((ms / 440) % 6) as usize, offset: 0 }
-                    };
-                }
-            }
-        }
-        self.roam_origin = Some((x,y));
+        let (x, y) = if let Pose::Sprite { .. } = state {
+            let stage = motion::Stage {
+                top_left: (left, top),
+                bottom_right: (right, bottom),
+                corner,
+                scale: self.dpi as f64 / 96.0,
+            };
+            let folders = if self.on_desktop { points.unwrap_or_default() } else { &[] };
+            let (sprite, location) = self.walker.step(ms, &stage, folders);
+            state = sprite;
+            location
+        } else {
+            self.walker = motion::Walker::default();
+            corner
+        };
+        let interval = if self.walker.moving() { motion::WALK_MS } else { lounge::TICK_MS };
+        self.set_tick_interval(interval)?;
         let key = (state,x,y);
         if self.last != Some(key) {
             self.art.frame(state).paint(self.hwnd, POINT { x,y })?;
@@ -341,9 +348,9 @@ unsafe fn with_window(run: impl FnOnce(&mut App) -> Result<(), String>) -> Resul
     let hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         class, w!("Beca"), WS_POPUP, 0, 0, 1, 1, ptr::null_mut(), ptr::null_mut(), instance, ptr::null());
     if hwnd.is_null() { return Err(io::Error::last_os_error().to_string()); }
-    let mut app = App { updates: update::Updates::default(), restart: None, hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
+    let mut app = App { lounge: None, updates: update::Updates::default(), restart: None, hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
         mode: Mode::load(), since: None, places: None, last_scan: None, last_shell_check: None, hidden: false,
-        on_desktop: false, visible: false, last: None, roam_origin: None, area: mem::zeroed() };
+        on_desktop: false, visible: false, last: None, walker: motion::Walker::default(), tick_ms: 0, area: mem::zeroed() };
     let result = run(&mut app);
     let restart = app.restart.take();
     drop(app);
@@ -394,7 +401,7 @@ mod native_tests {
     #[test]
     fn embedded_frames_and_power_request_work_on_windows() {
         let art = Art::load(96).expect("load embedded DIB frames");
-        for state in [Pose::Wink, Pose::Lounge(false), Pose::Lounge(true), pose(3200)] {
+        for state in [Pose::Wink, Pose::Lounge(0), Pose::Lounge(lounge::FRAMES - 1), pose(3200)] {
             let size = art.frame(state).size;
             assert!(size.cx > 0 && size.cy > 0);
         }
