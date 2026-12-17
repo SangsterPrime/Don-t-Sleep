@@ -1,0 +1,22 @@
+name: Beca para Windows
+on:
+  push:
+    branches: [dev, main, 'feat/**']
+  pull_request:
+    branches: [dev, main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probar movimiento, recursos y solicitud de energía
+        run: cargo test
+      - name: Compilar Beca
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Beca-Windows-x64
+          path: target/release/beca.exe
+          if-no-files-found: error
