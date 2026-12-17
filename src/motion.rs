@@ -1,46 +1,183 @@
-// One loop stays within a short lane at the edge of the desktop.
 pub const CELL_W: usize = 96;
 pub const CELL_H: usize = 104;
-pub const COUNTS: [usize; 4] = [6, 8, 8, 4];
+pub const COUNTS: [usize; 7] = [6, 8, 8, 4, 8, 8, 8];
+pub const WALK_MS: u32 = 33;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pose {
     Wink,
-    Lounge(bool),
-    Sprite { row: usize, column: usize, offset: i32 },
+    Lounge(usize),
+    Sprite { row: usize, column: usize },
 }
 
+type Point = (i32, i32);
+
 pub fn pose(elapsed_ms: u64) -> Pose {
-    if elapsed_ms < 1_150 {
-        return Pose::Wink;
+    if elapsed_ms < 1150 {
+        Pose::Wink
+    } else {
+        Pose::Sprite { row: 0, column: (elapsed_ms / 420 % 6) as usize }
     }
-    let t = (elapsed_ms - 1_150) % 26_000;
-    let (row, column, offset) = match t {
-        8_000..10_000 => (1, ((t - 8_000) / 160) % 8, (t - 8_000) * 112 / 2_000),
-        10_000..13_000 => (0, (t / 440) % 6, 112),
-        13_000..14_600 => (3, ((t - 13_000) / 200) % 4, 112),
-        14_600..16_600 => (2, ((t - 14_600) / 160) % 8, 112 - (t - 14_600) * 112 / 2_000),
-        _ => (0, (t / 440) % 6, 0),
+}
+
+pub struct Stage {
+    pub top_left: Point,
+    pub bottom_right: Point,
+    pub corner: Point,
+    pub scale: f64,
+}
+
+impl Stage {
+    fn px(&self, value: i32) -> i32 {
+        (value as f64 * self.scale).round() as i32
+    }
+
+    fn beside(&self, folder: Point) -> Point {
+        let right = folder.0 + self.px(58);
+        let left = folder.0 - self.px(106);
+        let x = if right <= self.bottom_right.0 { right } else { left };
+        (x.clamp(self.top_left.0, self.bottom_right.0),
+         (folder.1 - self.px(23)).clamp(self.top_left.1, self.bottom_right.1))
+    }
+}
+
+#[derive(Default)]
+pub struct Walker {
+    position: Option<(f64, f64)>,
+    last_ms: u64,
+    speed: f64,
+    distance: f64,
+    arrived: Option<u64>,
+    stop: usize,
+    visiting: bool,
+    facing_left: bool,
+}
+
+impl Walker {
+    pub fn moving(&self) -> bool { self.speed > 0.0 }
+
+    // The desk is only traversed when it has focus. In other apps, stay near the edge.
+    pub fn step(&mut self, ms: u64, stage: &Stage, folders: &[Point]) -> (Pose, Point) {
+        let visiting = !folders.is_empty();
+        if self.visiting != visiting {
+            self.stop = 0;
+            self.arrived = None;
+            self.visiting = visiting;
+            if !visiting { self.position = None; }
+        }
+        let elapsed = ms.saturating_sub(self.last_ms).min(80) as f64 / 1000.0;
+        self.last_ms = ms;
+        let wait = if visiting { 4800 } else { 6500 };
+        if self.arrived.is_some_and(|at| ms - at >= wait) {
+            self.stop += 1;
+            self.arrived = None;
+        }
+
+        let target = if visiting {
+            stage.beside(folders[self.stop % folders.len()])
+        } else if self.stop % 2 == 0 {
+            stage.corner
+        } else {
+            ((stage.corner.0 - stage.px(112)).max(stage.top_left.0), stage.corner.1)
+        };
+        let (x, y) = self.position.unwrap_or((stage.corner.0 as f64, stage.corner.1 as f64));
+        let dx = target.0 as f64 - x;
+        let dy = target.1 as f64 - y;
+        let remaining = dx.hypot(dy) / stage.scale;
+        if remaining < 0.6 {
+            self.position = Some((target.0 as f64, target.1 as f64));
+            self.speed = 0.0;
+            self.distance = 0.0;
+            let at = *self.arrived.get_or_insert(ms);
+            let rested = ms - at;
+            let state = if visiting {
+                inspect(rested, folders[self.stop % folders.len()].0 < target.0)
+            } else if (3000..4200).contains(&rested) {
+                Pose::Sprite { row: 3, column: ((rested - 3000) / 150 % 4) as usize }
+            } else {
+                pose(ms)
+            };
+            return (state, target);
+        }
+
+        self.arrived = None;
+        if dx.abs() > 1.0 { self.facing_left = dx < 0.0; }
+        // Scale the stride by distance travelled, so slowing down also slows the feet.
+        // v² = 2ad bounds the speed for a soft stop at the current destination.
+        let acceleration = 440.0;
+        let braking = (2.0 * acceleration * remaining).sqrt();
+        self.speed = (self.speed + acceleration * elapsed).min(122.0).min(braking);
+        let advance = (self.speed * elapsed).min(remaining);
+        self.distance += advance;
+        let fraction = advance / remaining;
+        let next_x = (x + dx * fraction).clamp(stage.top_left.0 as f64, stage.bottom_right.0 as f64);
+        let next_y = (y + dy * fraction).clamp(stage.top_left.1 as f64, stage.bottom_right.1 as f64);
+        self.position = Some((next_x, next_y));
+        let row = if self.facing_left { 1 } else { 2 };
+        let column = ((self.distance / 10.0) as usize + 2) % 8;
+        let state = Pose::Sprite { row, column };
+        (state, (next_x.round() as i32, next_y.round() as i32))
+    }
+}
+
+fn inspect(ms: u64, left: bool) -> Pose {
+    // Turn towards the icon, follow its edge, then tilt the head with a question mark.
+    if (840..1960).contains(&ms) {
+        let phase = ((ms - 840) / 140) as usize;
+        let column = [0, 1, 2, 2, 2, 2, 3, 0][phase] + if left { 4 } else { 0 };
+        return Pose::Sprite { row: 6, column };
+    }
+    let direction = match ms {
+        0..280 | 2520..2940 => 4,
+        280..560 | 1960..2240 => 5,
+        560..840 | 2240..2520 => 6,
+        2940..3360 => 3,
+        _ => return Pose::Sprite { row: 0, column: (ms / 420 % 6) as usize },
     };
-    Pose::Sprite { row, column: column as usize, offset: offset as i32 }
+    let index = if left { 16 - direction } else { direction };
+    Pose::Sprite { row: 4 + index / 8, column: index % 8 }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stage() -> Stage {
+        Stage { top_left: (0, 0), bottom_right: (1824, 936), corner: (1806, 926), scale: 1.0 }
+    }
+
     #[test]
-    fn frames_and_positions_stay_in_their_lane() {
-        assert_eq!(pose(0), Pose::Wink);
-        assert_ne!(pose(1150), Pose::Wink);
-        assert_eq!(pose(1150), pose(27150));
-        for t in 1150..27150 {
-            match pose(t) {
-                Pose::Sprite { row, column, offset } => {
-                    assert!(column < COUNTS[row]);
-                    assert!((0..=112).contains(&offset));
+    fn visits_both_edges_and_looks_back_at_each_folder() {
+        let mut pet = Walker::default();
+        let desk = stage();
+        let folders = [(0, 0), (1860, 700)];
+        let mut seen = [false; 2];
+        let mut previous = desk.corner;
+        for ms in (1200..46000).step_by(WALK_MS as usize) {
+            let (state, point) = pet.step(ms, &desk, &folders);
+            assert!((point.0 - previous.0).abs() <= 5 && (point.1 - previous.1).abs() <= 5);
+            previous = point;
+            if let Pose::Sprite { row, column } = state {
+                assert!(column < COUNTS[row]);
+                if row == 6 {
+                    let i = if column >= 4 { 0 } else { 1 };
+                    assert_eq!(point, desk.beside(folders[i]));
+                    seen[i] = true;
                 }
-                _ => panic!("unexpected second wink"),
             }
         }
+        assert_eq!(seen, [true, true]);
+        assert_eq!(pet.step(47000, &desk, &[]).1, desk.corner);
+    }
+
+    #[test]
+    fn a_long_gap_and_a_change_of_folder_do_not_teleport_the_pet() {
+        let mut pet = Walker::default();
+        let desk = stage();
+        pet.step(1200, &desk, &[(200, 0)]);
+        let (_, before) = pet.step(1266, &desk, &[(200, 0)]);
+        let (_, after) = pet.step(50000, &desk, &[(50, 900)]);
+        assert!((before.0 - after.0).abs() <= 10);
+        assert!((before.1 - after.1).abs() <= 10);
     }
 }
