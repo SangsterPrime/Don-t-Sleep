@@ -22,12 +22,9 @@ impl Tray {
         data.uID = 1;
         data.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
         data.uCallbackMessage = CALLBACK;
-        let ico = include_bytes!("../assets/beca.ico");
-        // A single embedded icon. The directory points at its PNG payload.
-        let offset = u32::from_le_bytes(ico[18..22].try_into().unwrap()) as usize;
-        let payload = &ico[offset..];
-        data.hIcon = CreateIconFromResourceEx(payload.as_ptr(), payload.len() as u32, 1,
-                                               0x00030000, 32, 32, LR_DEFAULTCOLOR);
+        let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+        data.hIcon = LoadImageW(instance, 1usize as *const u16, IMAGE_ICON,
+                                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
         if data.hIcon.is_null() { return Err("Windows no pudo cargar el icono de Beca.".into()); }
         let tray = Self { data };
         // Explorer may be restarting. TaskbarCreated will register it again.
