@@ -2,7 +2,7 @@
 
 <br>
 
-<img src="assets/wink.png" width="132" alt="Beca guiña un ojo">
+<img src="assets/saludo.gif" width="132" alt="Beca sonríe, saluda con la mano y guiña un ojo">
 
 # Don’t Sleep
 
@@ -17,7 +17,7 @@ Una compañera de escritorio para Windows 11 x64, hecha en Rust.
 
 ---
 
-Dejas una descarga en marcha, una compilación a medias o el PC listo para conectarte desde el teléfono. Abres Beca, te guiña un ojo y se queda de guardia. La pantalla puede apagarse mientras el equipo sigue despierto.
+Dejas una descarga en marcha, una compilación a medias o el PC listo para conectarte desde el teléfono. Cuando la activas, Beca sonríe, levanta la mano y te guiña un ojo. Después baja la mano y se hace pequeña en una esquina. La pantalla puede apagarse mientras el equipo sigue despierto.
 
 <p align="center">
   <img src="assets/merodear.gif" width="210" alt="Beca frena y mira la carpeta con curiosidad">

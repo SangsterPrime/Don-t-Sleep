@@ -2,10 +2,17 @@ pub const CELL_W: usize = 96;
 pub const CELL_H: usize = 104;
 pub const COUNTS: [usize; 7] = [6, 8, 8, 4, 8, 8, 8];
 pub const WALK_MS: u32 = 33;
+pub const GREETING_MS: u32 = 80;
+
+// Smile, raise the hand, salute, wink, lower the hand, then settle into the corner.
+// The last three indices reuse the resting portrait at successively smaller sizes.
+const GREETING: &[usize] = &[
+    0, 0, 0, 5, 1, 2, 2, 3, 3, 3, 3, 2, 4, 4, 5, 0, 0, 0, 6, 7, 8,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pose {
-    Wink,
+    Greeting(usize),
     Lounge(usize),
     Sprite { row: usize, column: usize },
 }
@@ -13,8 +20,9 @@ pub enum Pose {
 type Point = (i32, i32);
 
 pub fn pose(elapsed_ms: u64) -> Pose {
-    if elapsed_ms < 1150 {
-        Pose::Wink
+    let index = elapsed_ms / GREETING_MS as u64;
+    if let Some(&frame) = GREETING.get(index as usize) {
+        Pose::Greeting(frame)
     } else {
         Pose::Sprite { row: 0, column: (elapsed_ms / 420 % 6) as usize }
     }
@@ -144,6 +152,17 @@ mod tests {
 
     fn stage() -> Stage {
         Stage { top_left: (0, 0), bottom_right: (1824, 936), corner: (1806, 926), scale: 1.0 }
+    }
+
+    #[test]
+    fn greeting_returns_to_rest_before_the_desktop_scene() {
+        for (i, &index) in GREETING.iter().enumerate() {
+            assert_eq!(pose(i as u64 * GREETING_MS as u64), Pose::Greeting(index));
+        }
+        assert_eq!(pose(800), Pose::Greeting(3));
+        assert_eq!(pose(1280), Pose::Greeting(0));
+        assert!(matches!(pose(1680), Pose::Sprite { .. }));
+        assert!(matches!(pose(60000), Pose::Sprite { .. }));
     }
 
     #[test]

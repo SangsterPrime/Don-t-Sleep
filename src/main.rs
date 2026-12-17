@@ -158,7 +158,7 @@ impl App {
         let area = self.area;
         // Use only folders on the same (primary) work area as the pet.
         let points = self.places.as_deref();
-        if state != Pose::Wink && (self.mode == Mode::Lounge ||
+        if !matches!(state, Pose::Greeting(_)) && (self.mode == Mode::Lounge ||
             self.mode == Mode::Auto && points.as_ref().is_some_and(|p| p.is_empty())) {
             let game = self.lounge.get_or_insert_with(|| lounge::Lounge::new(ms));
             state = Pose::Lounge(game.frame(ms));
@@ -187,7 +187,11 @@ impl App {
             self.walker = motion::Walker::default();
             corner
         };
-        let interval = if self.walker.moving() { motion::WALK_MS } else { lounge::TICK_MS };
+        let interval = match state {
+            Pose::Greeting(_) => motion::GREETING_MS,
+            Pose::Sprite { .. } if self.walker.moving() => motion::WALK_MS,
+            _ => lounge::TICK_MS,
+        };
         self.set_tick_interval(interval)?;
         let key = (state,x,y);
         if self.last != Some(key) {
@@ -401,7 +405,11 @@ mod native_tests {
     #[test]
     fn embedded_frames_and_power_request_work_on_windows() {
         let art = Art::load(96).expect("load embedded DIB frames");
-        for state in [Pose::Wink, Pose::Lounge(0), Pose::Lounge(lounge::FRAMES - 1), pose(3200)] {
+        for index in 0..9 {
+            let frame = art.frame(Pose::Greeting(index));
+            assert!(frame.size.cx > 0 && frame.size.cy > 0);
+        }
+        for state in [Pose::Lounge(0), Pose::Lounge(lounge::FRAMES - 1), pose(3200)] {
             let size = art.frame(state).size;
             assert!(size.cx > 0 && size.cy > 0);
         }
