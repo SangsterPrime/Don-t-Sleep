@@ -3,6 +3,9 @@ mod art;
 mod desktop;
 mod motion;
 mod tray;
+mod startup;
+mod http;
+mod update;
 
 use art::Art;
 use desktop::{Desktop, Places};
@@ -20,6 +23,8 @@ const ACTION: u32 = WM_APP + 2;
 const STOP: usize = 10;
 const MENU: usize = 11;
 const TICK: usize = 1;
+const CHECK: usize = 2;
+const POLL: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode { Auto, Roam, Lounge }
@@ -70,6 +75,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 }
 
 struct App {
+    updates: update::Updates,
+    restart: Option<update::Restart>,
     hwnd: HWND, art: Art, tray: tray::Tray, desktop: Desktop, dpi: i32, mode: Mode,
     since: Option<Instant>, places: Option<Places>, last_scan: Option<Instant>,
     last_shell_check: Option<Instant>, hidden: bool, on_desktop: bool, visible: bool,
@@ -184,11 +191,68 @@ impl App {
         Ok(())
     }
 
+    unsafe fn begin_update(&mut self, manual: bool) {
+        if self.updates.busy() { return; }
+        if SetTimer(self.hwnd, POLL, 400, None) == 0 {
+            if manual { error_message("No se pudo iniciar la búsqueda de versiones."); }
+            return;
+        }
+        self.updates.start(manual);
+    }
+
+    unsafe fn finish_update(&mut self) {
+        let Some(result) = self.updates.poll() else { return; };
+        KillTimer(self.hwnd, POLL);
+        match result {
+            Ok(update::Outcome::Checked(Some(next))) => {
+                let version = next.version.clone();
+                self.updates.available = Some(next);
+                if self.updates.automatic {
+                    self.begin_update(false);
+                } else {
+                    self.tray.notify(&format!("Beca v{version} disponible"),
+                        "Haz clic derecho en el icono de Beca y elige Actualizar para instalarla.");
+                }
+            }
+            Ok(update::Outcome::Checked(None)) => {
+                self.updates.available = None;
+                if self.updates.manual {
+                    self.tray.notify("Beca está al día", &format!("Tienes la versión {}.", update::CURRENT));
+                }
+            }
+            Ok(update::Outcome::Downloaded(bytes)) => {
+                if self.updates.manual || self.updates.automatic {
+                    match update::Restart::prepare(&bytes, self.since.is_none()) {
+                        Ok(restart) => self.restart = Some(restart),
+                        Err(e) => self.tray.notify("No se pudo actualizar Beca", &e.to_string()),
+                    }
+                }
+            }
+            Err(e) => {
+                if self.updates.manual || self.updates.available.is_some() {
+                    self.tray.notify("No se pudo actualizar Beca", &e);
+                }
+                self.updates.available = None;
+            }
+        }
+    }
+
     unsafe fn action(&mut self, id: i32) -> Result<bool, String> {
         let active = self.since.is_some();
         match id {
             x if x == REREGISTER as i32 => { self.tray.register(); self.tray.status(active); }
             tray::EXIT => return Ok(false),
+            tray::CHECK_UPDATE => self.begin_update(true),
+            tray::AUTO_UPDATE => {
+                let enable = !self.updates.automatic;
+                match update::save_preference(enable) {
+                    Ok(()) => {
+                        self.updates.automatic = enable;
+                        if enable { self.begin_update(false); }
+                    }
+                    Err(e) => error_message(&format!("No se pudo guardar la preferencia. {e}")),
+                }
+            }
             tray::TOGGLE => self.set_active(!active)?,
             x if x == STOP as i32 => self.set_active(false)?,
             tray::AUTO | tray::ROAM | tray::LOUNGE => {
@@ -203,18 +267,48 @@ impl App {
     }
 
     unsafe fn run(&mut self) -> Result<(), String> {
-        self.set_active(true)?;
+        if env::args_os().any(|arg| arg == "--paused") {
+            self.tray.status(false);
+        } else {
+            self.set_active(true)?;
+        }
+        self.updates.automatic = update::auto_enabled();
+        self.begin_update(false);
+        SetTimer(self.hwnd, CHECK, 24 * 60 * 60 * 1000, None);
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
         let mut msg: MSG = mem::zeroed();
         loop {
             let ret = GetMessageW(&mut msg, ptr::null_mut(), 0, 0);
             if ret < 0 { return Err(io::Error::last_os_error().to_string()); }
             if ret == 0 { break; }
-            if msg.hwnd == self.hwnd && msg.message == WM_TIMER && msg.wParam == TICK {
-                self.tick()?;
+            if msg.hwnd == self.hwnd && msg.message == WM_TIMER {
+                match msg.wParam {
+                    TICK => self.tick()?,
+                    CHECK if !self.updates.busy() => {
+                        self.updates.available = None;
+                        self.begin_update(false);
+                    }
+                    POLL => {
+                        self.finish_update();
+                        if self.restart.is_some() { break; }
+                    }
+                    _ => (),
+                }
             } else if msg.hwnd == self.hwnd && msg.message == ACTION {
                 let active = self.since.is_some();
-                let id = if msg.wParam == MENU { self.tray.menu(active, self.mode) } else { msg.wParam as i32 };
+                let id = if msg.wParam == MENU {
+                    let startup = startup::enabled().unwrap_or(false);
+                    let selected = self.tray.menu(active, self.mode, startup, &self.updates);
+                    if selected == tray::STARTUP {
+                        if let Err(e) = startup::set_enabled(!startup) {
+                            error_message(&format!("No se pudo cambiar el inicio con Windows. {e}"));
+                        }
+                        continue;
+                    }
+                    selected
+                } else {
+                    msg.wParam as i32
+                };
                 if !self.action(id)? { break; }
             } else {
                 TranslateMessage(&msg); DispatchMessageW(&msg);
@@ -247,12 +341,17 @@ unsafe fn with_window(run: impl FnOnce(&mut App) -> Result<(), String>) -> Resul
     let hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         class, w!("Beca"), WS_POPUP, 0, 0, 1, 1, ptr::null_mut(), ptr::null_mut(), instance, ptr::null());
     if hwnd.is_null() { return Err(io::Error::last_os_error().to_string()); }
-    let mut app = App { hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
+    let mut app = App { updates: update::Updates::default(), restart: None, hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
         mode: Mode::load(), since: None, places: None, last_scan: None, last_shell_check: None, hidden: false,
         on_desktop: false, visible: false, last: None, roam_origin: None, area: mem::zeroed() };
     let result = run(&mut app);
+    let restart = app.restart.take();
     drop(app);
-    DestroyWindow(hwnd); CloseHandle(lock);
+    DestroyWindow(hwnd);
+    CloseHandle(lock);
+    if let Some(restart) = restart {
+        restart.launch().map_err(|e| e.to_string())?;
+    }
     result
 }
 
