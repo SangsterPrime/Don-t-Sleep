@@ -6,7 +6,7 @@ pub const COUNTS: [usize; 4] = [6, 8, 8, 4];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pose {
     Wink,
-    Lounge(bool),
+    Lounge(usize),
     Sprite { row: usize, column: usize, offset: i32 },
 }
 

@@ -2,6 +2,7 @@
 mod art;
 mod desktop;
 mod motion;
+mod lounge;
 mod tray;
 mod startup;
 mod http;
@@ -75,6 +76,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 }
 
 struct App {
+    lounge: Option<lounge::Lounge>,
     updates: update::Updates,
     restart: Option<update::Restart>,
     hwnd: HWND, art: Art, tray: tray::Tray, desktop: Desktop, dpi: i32, mode: Mode,
@@ -90,12 +92,13 @@ impl App {
         if SetThreadExecutionState(flags) == 0 { return Err("Windows rechazó la solicitud de energía.".into()); }
         if active {
             self.since = Some(Instant::now());
+            self.lounge = None;
             self.last_shell_check = None;
             self.last_scan = None;
             self.places = None;
             self.roam_origin = None;
             self.last = None;
-            if SetTimer(self.hwnd, TICK, 140, None) == 0 { return Err("Windows no pudo iniciar la animación.".into()); }
+            if SetTimer(self.hwnd, TICK, lounge::TICK_MS, None) == 0 { return Err("Windows no pudo iniciar la animación.".into()); }
             self.tick()?;
         } else {
             self.since = None;
@@ -126,7 +129,7 @@ impl App {
                 self.last_scan = None;
             }
             if self.hidden != was_hidden {
-                let interval = if self.hidden { 1000 } else { 140 };
+                let interval = if self.hidden { 1000 } else { lounge::TICK_MS };
                 if SetTimer(self.hwnd, TICK, interval, None) == 0 { return Err("Windows no pudo programar la animación.".into()); }
             }
         }
@@ -151,7 +154,10 @@ impl App {
         let points = self.places.as_deref();
         if state != Pose::Wink && (self.mode == Mode::Lounge ||
             self.mode == Mode::Auto && points.as_ref().is_some_and(|p| p.is_empty())) {
-            state = Pose::Lounge((ms / 700) % 2 == 0);
+            let game = self.lounge.get_or_insert_with(|| lounge::Lounge::new(ms));
+            state = Pose::Lounge(game.frame(ms));
+        } else {
+            self.lounge = None;
         }
         let frame = self.art.frame(state);
         let scale = |n: i32| n * self.dpi / 96;
@@ -341,7 +347,7 @@ unsafe fn with_window(run: impl FnOnce(&mut App) -> Result<(), String>) -> Resul
     let hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         class, w!("Beca"), WS_POPUP, 0, 0, 1, 1, ptr::null_mut(), ptr::null_mut(), instance, ptr::null());
     if hwnd.is_null() { return Err(io::Error::last_os_error().to_string()); }
-    let mut app = App { updates: update::Updates::default(), restart: None, hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
+    let mut app = App { lounge: None, updates: update::Updates::default(), restart: None, hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
         mode: Mode::load(), since: None, places: None, last_scan: None, last_shell_check: None, hidden: false,
         on_desktop: false, visible: false, last: None, roam_origin: None, area: mem::zeroed() };
     let result = run(&mut app);
@@ -394,7 +400,7 @@ mod native_tests {
     #[test]
     fn embedded_frames_and_power_request_work_on_windows() {
         let art = Art::load(96).expect("load embedded DIB frames");
-        for state in [Pose::Wink, Pose::Lounge(false), Pose::Lounge(true), pose(3200)] {
+        for state in [Pose::Wink, Pose::Lounge(0), Pose::Lounge(lounge::FRAMES - 1), pose(3200)] {
             let size = art.frame(state).size;
             assert!(size.cx > 0 && size.cy > 0);
         }

@@ -1,3 +1,4 @@
+use crate::lounge;
 use crate::motion::{Pose, CELL_H, CELL_W, COUNTS};
 use std::{io, mem, ptr};
 use windows_sys::Win32::{Foundation::{POINT, SIZE}, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
@@ -7,7 +8,9 @@ type Result<T> = std::result::Result<T, String>;
 struct Pixels { width: usize, height: usize, data: Vec<u8> }
 
 fn decode(bytes: &[u8]) -> Result<Pixels> {
-    let mut reader = png::Decoder::new(bytes).read_info().map_err(|e| e.to_string())?;
+    let mut decoder = png::Decoder::new(bytes);
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let mut data = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
     if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
@@ -72,7 +75,7 @@ impl Drop for Frame {
     fn drop(&mut self) { unsafe { SelectObject(self.dc, self.previous); DeleteObject(self.bitmap); DeleteDC(self.dc); } }
 }
 
-pub struct Art { intro: Frame, lounge: [Frame; 2], rows: Vec<Vec<Frame>> }
+pub struct Art { intro: Frame, lounge: Vec<Frame>, rows: Vec<Vec<Frame>> }
 
 impl Art {
     pub fn load(dpi: u32) -> Result<Self> {
@@ -89,22 +92,30 @@ impl Art {
             }
             rows.push(frames);
         }
-        let mut game = decode(include_bytes!("../assets/lounge.png"))?;
-        let first = Frame::new(&game, 0, 0, game.width, game.height, dpi)?;
-        // Alternate the brightness of the green pixels on Beca's TV.
-        for y in game.height / 8..game.height / 2 {
-            for x in game.width * 64 / 100..game.width * 85 / 100 {
-                let i = (y * game.width + x) * 4;
-                if game.data[i + 1] > game.data[i].saturating_add(18) {
-                    game.data[i + 1] = game.data[i + 1].saturating_sub(35);
-                }
-            }
+        let game = decode(include_bytes!("../assets/lounge.png"))?;
+        if game.width != lounge::WIDTH * lounge::COLUMNS
+            || game.height != lounge::HEIGHT * (lounge::FRAMES / lounge::COLUMNS)
+        {
+            return Err("Dimensiones de la animación del puff incorrectas.".into());
         }
-        let second = Frame::new(&game, 0, 0, game.width, game.height, dpi)?;
-        Ok(Self { lounge: [first, second], intro: Frame::new(&wink, 0, 0, wink.width, wink.height, dpi)?, rows })
+        let mut lounge = Vec::with_capacity(lounge::FRAMES);
+        for i in 0..lounge::FRAMES {
+            let x = (i % lounge::COLUMNS) * lounge::WIDTH;
+            let y = (i / lounge::COLUMNS) * lounge::HEIGHT;
+            lounge.push(Frame::new(&game, x, y, lounge::WIDTH, lounge::HEIGHT, dpi)?);
+        }
+        Ok(Self {
+            lounge,
+            intro: Frame::new(&wink, 0, 0, wink.width, wink.height, dpi)?,
+            rows,
+        })
     }
 
     pub fn frame(&self, pose: Pose) -> &Frame {
-        match pose { Pose::Wink => &self.intro, Pose::Lounge(lit) => &self.lounge[lit as usize], Pose::Sprite { row, column, .. } => &self.rows[row][column] }
+        match pose {
+            Pose::Wink => &self.intro,
+            Pose::Lounge(index) => &self.lounge[index],
+            Pose::Sprite { row, column, .. } => &self.rows[row][column],
+        }
     }
 }
