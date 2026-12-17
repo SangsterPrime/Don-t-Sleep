@@ -22,11 +22,18 @@ jobs:
           "tag=v$version" >> $env:GITHUB_OUTPUT
       - name: Probar movimiento, recursos y solicitud de energía
         run: cargo test
-      - name: Verificar la descarga publicada desde Windows
-        if: github.ref == 'refs/heads/feat/inicio-con-windows'
-        run: cargo test check_public_download -- --ignored
       - name: Compilar Beca
         run: cargo build --release
+      - name: Comprobar el icono y la versión del ejecutable
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $file = Get-Item target/release/beca.exe
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($file.FullName)
+          if (!$icon) { throw "Falta el icono de Beca" }
+          $icon.Dispose()
+          if ("v$($file.VersionInfo.ProductVersion)" -ne "${{ steps.version.outputs.tag }}") {
+            throw "La versión del ejecutable y la etiqueta deben coincidir"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Beca-Windows-x64
@@ -58,4 +65,4 @@ jobs:
           zip -j Beca-Windows-x64.zip beca.exe
           gh release create "$TAG" beca.exe Beca-Windows-x64.zip \
             --target "$GITHUB_SHA" --title "Beca $TAG · Windows x64" \
-            --notes "Descarga beca.exe y ábrelo en Windows 11 de 64 bits. También puedes extraerlo de Beca-Windows-x64.zip. Un clic sobre Beca pausa Don’t Sleep y el icono junto al reloj lo reactiva."
+            --notes "Descarga beca.exe para Windows 11 x64. Si usas la v0.1.0, elige Salir y reemplaza el archivo. Desde la v0.2.0, haz clic derecho en el icono junto al reloj para elegir si Beca debe iniciar con Windows y si prefieres avisos o actualizaciones automáticas."

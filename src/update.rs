@@ -228,6 +228,39 @@ mod tests {
     }
 
     #[test]
+    fn replace_and_rollback_in_a_disposable_copy() {
+        // Only a copy of this test binary in a temporary directory may replace itself.
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("Beca de prueba.exe");
+        let original = env::current_exe().unwrap();
+        fs::copy(&original, &target).unwrap();
+        let status = Command::new(&target)
+            .args(["--ignored", "--exact", "update::tests::replacement_child"])
+            .env("BECA_TEST_COPY", &target)
+            .status().unwrap();
+        assert!(status.success());
+        assert_eq!(fs::read(&target).unwrap(), fs::read(&original).unwrap());
+        assert!(dir.path().join("restored").is_file());
+    }
+
+    #[test]
+    #[ignore = "solo se ejecuta dentro de la copia temporal de prueba"]
+    fn replacement_child() {
+        let Some(copy) = env::var_os("BECA_TEST_COPY") else { return; };
+        let exe = env::current_exe().unwrap();
+        assert_eq!(exe, PathBuf::from(copy));
+        let original = fs::read(&exe).unwrap();
+        let mut replacement = original.clone();
+        replacement.extend_from_slice(b"updated");
+        let restart = Restart::prepare(&replacement, true).unwrap();
+        assert!(restart.paused);
+        assert_eq!(fs::read(&exe).unwrap(), replacement);
+        let _ = restart.restore(io::Error::other("simulated startup failure"));
+        assert_eq!(fs::read(&exe).unwrap(), original);
+        fs::write(exe.parent().unwrap().join("restored"), b"ok").unwrap();
+    }
+
+    #[test]
     #[ignore = "requiere conexión a GitHub"]
     fn check_public_download() {
         let data = http::get("api.github.com", &format!("/repos/{REPO}/releases/latest"), 1024 * 1024).unwrap();
