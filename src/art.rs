@@ -81,7 +81,7 @@ impl Art {
     pub fn load(dpi: u32) -> Result<Self> {
         let sheet = decode(include_bytes!("../assets/beca.png"))?;
         let wink = decode(include_bytes!("../assets/wink.png"))?;
-        if sheet.width != 8 * CELL_W || sheet.height != 4 * CELL_H {
+        if sheet.width != 8 * CELL_W || sheet.height != COUNTS.len() * CELL_H {
             return Err("Dimensiones de animación incorrectas.".into());
         }
         let mut rows = Vec::new();
@@ -115,7 +115,7 @@ impl Art {
         match pose {
             Pose::Wink => &self.intro,
             Pose::Lounge(index) => &self.lounge[index],
-            Pose::Sprite { row, column, .. } => &self.rows[row][column],
+            Pose::Sprite { row, column } => &self.rows[row][column],
         }
     }
 }
