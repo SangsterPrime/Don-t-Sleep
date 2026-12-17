@@ -65,4 +65,4 @@ jobs:
           zip -j Beca-Windows-x64.zip beca.exe
           gh release create "$TAG" beca.exe Beca-Windows-x64.zip \
             --target "$GITHUB_SHA" --title "Beca $TAG · Windows x64" \
-            --notes "Descarga beca.exe para Windows 11 x64. Si usas la v0.1.0, elige Salir y reemplaza el archivo. Desde la v0.2.0, haz clic derecho en el icono junto al reloj para elegir si Beca debe iniciar con Windows y si prefieres avisos o actualizaciones automáticas."
+            --notes "Descarga beca.exe para Windows 11 x64. Si vienes de la v0.2.0 o posterior, puedes actualizar desde el icono de Beca junto al reloj. Para ver las animaciones, elige Jugar en el puff. Para explorar carpetas, selecciona Merodear y vuelve al escritorio."

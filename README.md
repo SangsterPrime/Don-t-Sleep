@@ -22,10 +22,12 @@ Dejas una descarga en marcha, una compilación a medias o el PC listo para conec
 <p align="center">
   <img src="assets/merodear.gif" width="105" alt="Beca corriendo hacia la derecha">
   &nbsp;&nbsp;&nbsp;
-  <img src="assets/lounge.png" width="164" alt="Beca descansando en su puff con la consola">
+  <img src="assets/puff.gif" width="200" alt="Beca juega, reacciona a la partida y se queda dormida en el puff">
 </p>
 
 En el escritorio, Beca pasea entre las carpetas que ve en la pantalla principal. Si encuentra el escritorio despejado, se acomoda en su puff. Cuando vuelves a trabajar en una ventana, se aparta hacia el borde.
+
+En **Jugar en el puff**, Beca mueve el mando, mira hacia ti, da una calada y reacciona a las carreras de su pantalla. Después de unas partidas bosteza, se queda dormida y vuelve a jugar. Aunque Beca se duerma, el PC sigue despierto.
 
 **Haz clic sobre Beca cuando termines.** Desaparecerá y Windows retomará sus tiempos normales de suspensión.
 
