@@ -75,12 +75,25 @@ impl Drop for Frame {
     fn drop(&mut self) { unsafe { SelectObject(self.dc, self.previous); DeleteObject(self.bitmap); DeleteDC(self.dc); } }
 }
 
-pub struct Art { intro: Frame, lounge: Vec<Frame>, rows: Vec<Vec<Frame>> }
+pub struct Art { intro: Vec<Frame>, lounge: Vec<Frame>, rows: Vec<Vec<Frame>> }
 
 impl Art {
     pub fn load(dpi: u32) -> Result<Self> {
         let sheet = decode(include_bytes!("../assets/beca.png"))?;
-        let wink = decode(include_bytes!("../assets/wink.png"))?;
+        let greeting = decode(include_bytes!("../assets/greeting.png"))?;
+        let (width, height) = (224, 210);
+        if greeting.width != width * 3 || greeting.height != height * 2 {
+            return Err("Dimensiones del saludo incorrectas.".into());
+        }
+        let mut intro = Vec::with_capacity(9);
+        for i in 0..6 {
+            let x = (i % 3) * width;
+            let y = (i / 3) * height;
+            intro.push(Frame::new(&greeting, x, y, width, height, dpi)?);
+        }
+        for percent in [87, 66, 48] {
+            intro.push(Frame::new(&greeting, 0, 0, width, height, dpi * percent / 100)?);
+        }
         if sheet.width != 8 * CELL_W || sheet.height != COUNTS.len() * CELL_H {
             return Err("Dimensiones de animación incorrectas.".into());
         }
@@ -106,14 +119,14 @@ impl Art {
         }
         Ok(Self {
             lounge,
-            intro: Frame::new(&wink, 0, 0, wink.width, wink.height, dpi)?,
+            intro,
             rows,
         })
     }
 
     pub fn frame(&self, pose: Pose) -> &Frame {
         match pose {
-            Pose::Wink => &self.intro,
+            Pose::Greeting(index) => &self.intro[index],
             Pose::Lounge(index) => &self.lounge[index],
             Pose::Sprite { row, column } => &self.rows[row][column],
         }
