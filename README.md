@@ -1,35 +1,111 @@
-# Don’t Sleep · Beca
+<div align="center">
 
-Beca acompaña tu escritorio de Windows 11 y evita la suspensión automática por inactividad. La pantalla puede apagarse según tu plan de energía. El bloqueo de sesión, la suspensión manual y la acción configurada para cerrar la tapa siguen bajo el control de Windows.
+<br>
 
-## Descargar para Windows 11 (64 bits)
+<img src="assets/wink.png" width="132" alt="Beca guiña un ojo">
 
-**[Descargar beca.exe](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/beca.exe)** · [Versión ZIP](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/Beca-Windows-x64.zip) · [Ver la versión publicada](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest)
+# Don’t Sleep
 
-Guarda `beca.exe` en una carpeta donde quieras conservarlo y ábrelo con doble clic. Si elegiste el ZIP, extrae el ejecutable primero. La aplicación es portable e incluye todos los dibujos.
+**Beca mantiene tu PC despierto mientras tú te tomas un descanso.**  
+Una compañera de escritorio para Windows 11 x64, hecha en Rust.
 
-Al abrir Beca se activa Don’t Sleep. Puedes pausar la función con un clic en el personaje y reactivarla con el icono junto al reloj. Si el icono está oculto, pulsa la flecha **∧** de la barra de tareas.
+**[Descargar beca.exe](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/beca.exe)** &nbsp; · &nbsp; [ZIP portable](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/Beca-Windows-x64.zip) &nbsp; · &nbsp; [Versiones](https://github.com/SangsterPrime/Don-t-Sleep/releases)
 
-### Acceso directo e inicio con Windows
+[Primeros pasos](#primeros-pasos) &nbsp; · &nbsp; [Controles](#controles) &nbsp; · &nbsp; [Actualizaciones](#actualizaciones) &nbsp; · &nbsp; [Desarrollo](#desarrollo)
 
-- **Abrir a mano desde el escritorio.** Haz clic derecho en `beca.exe` y selecciona **Mostrar más opciones → Enviar a → Escritorio (crear acceso directo)**.
-- **Abrir al iniciar sesión (opcional).** Copia el acceso directo, pulsa **Win + R**, escribe `shell:startup` y pega el acceso directo en la carpeta que se abre. Beca se activará en cada inicio de sesión, incluso si la pausaste en la sesión anterior. Para volver al inicio manual, quita ese acceso directo de la carpeta de inicio.
+</div>
+
+---
+
+Dejas una descarga en marcha, una compilación a medias o el PC listo para conectarte desde el teléfono. Abres Beca, te guiña un ojo y se queda de guardia. La pantalla puede apagarse mientras el equipo sigue despierto.
+
+<p align="center">
+  <img src="assets/merodear.gif" width="105" alt="Beca corriendo hacia la derecha">
+  &nbsp;&nbsp;&nbsp;
+  <img src="assets/lounge.png" width="164" alt="Beca descansando en su puff con la consola">
+</p>
+
+En el escritorio, Beca pasea entre las carpetas que ve en la pantalla principal. Si encuentra el escritorio despejado, se acomoda en su puff. Cuando vuelves a trabajar en una ventana, se aparta hacia el borde.
+
+**Haz clic sobre Beca cuando termines.** Desaparecerá y Windows retomará sus tiempos normales de suspensión.
+
+## Primeros pasos
+
+| Para Windows 11 de 64 bits | Cómo abrir Beca |
+| --- | --- |
+| **[beca.exe](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/beca.exe)** | Guarda el archivo en una carpeta propia y haz doble clic. |
+| [Beca-Windows-x64.zip](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/Beca-Windows-x64.zip) | Extrae el mismo ejecutable y ábrelo. |
+
+Elige una descarga. Los dibujos vienen dentro del ejecutable y la aplicación funciona con una cuenta normal de Windows. Una carpeta con permisos de escritura, como `%LOCALAPPDATA%\Programs\Beca`, permite actualizarla en el mismo lugar.
 
 ## Controles
 
-- Al abrirla, Beca guiña el ojo y aparece pequeña. Un clic sobre ella libera la solicitud de energía y oculta el personaje. El icono de Beca junto al reloj permite reactivarla con otro clic.
-- Con clic derecho en ese icono puedes elegir **Automático**, **Merodear**, **Jugar en el puff** o **Salir**. El modo elegido se guarda en `%LOCALAPPDATA%\Sangster\Beca\modo.txt`.
-- En automático, cuando el escritorio está al frente, Beca se acerca a las carpetas visibles de la pantalla principal. Lee sus posiciones a través del Explorador y actualiza el recorrido cada 20 segundos. Con los iconos ocultos o sin carpetas, aparece su rincón de juego. Si Windows todavía no ha informado de las carpetas, Beca espera en la esquina.
-- Mientras trabajas en otra ventana, Beca permanece cerca del borde. Sus zonas transparentes dejan pasar los clics. Cuando Windows informa de pantalla completa o de una presentación, oculta el personaje y conserva la solicitud de energía.
-- Los dibujos se animan con un temporizador propio. La aplicación no mueve el puntero ni simula pulsaciones. Al desactivarla, detiene ese temporizador. Al salir, Windows vuelve a gestionar la suspensión normalmente.
+Busca el icono del guiño junto al reloj. Si está oculto, pulsa la flecha **∧**.
 
-El script PowerShell original sigue disponible para uso desde terminal y solicita mantener encendidos el sistema y la pantalla hasta pulsar Ctrl+C.
+| Gesto | Resultado |
+| --- | --- |
+| Clic en el personaje | Pausa Don’t Sleep y oculta a Beca. |
+| Clic en el icono junto al reloj | Alterna entre activar y pausar. |
+| Clic derecho en el icono | Abre los modos, el inicio con Windows y las actualizaciones. |
+| **Salir** | Cierra Beca y libera su solicitud de energía. |
 
+Puedes dejar el modo **Automático** o elegir **Merodear** y **Jugar en el puff**. Beca consulta al Explorador las posiciones de las carpetas cada 20 segundos en los modos de paseo. El movimiento se anima con un temporizador y los clics atraviesan las zonas transparentes.
 
-## Para desarrollo
+### Iniciar con Windows
 
-**Code → Download ZIP** descarga el código fuente. Las versiones listas para usar están en [Releases](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest).
+Activa **Iniciar con Windows** en el menú para que Beca aparezca al iniciar sesión con tu cuenta. La opción viene desmarcada. Puedes pausarla por el resto de la sesión con un clic. La próxima vez que inicies sesión volverá a estar activa.
 
-Para probar una rama, inicia sesión en GitHub y abre [Actions → Beca para Windows](https://github.com/SangsterPrime/Don-t-Sleep/actions/workflows/beca-windows.yml). Elige la ejecución de la rama con marca verde y descarga **Beca-Windows-x64** desde **Artifacts**.
+La casilla administra su propio acceso directo en la carpeta de inicio. Si creaste uno manualmente en `shell:startup` con una versión anterior, retíralo para controlar el inicio únicamente desde el menú.
 
-Para compilar con Rust estable y las herramientas de compilación de Visual Studio para C++, ejecuta `cargo test` y `cargo build --release`. El ejecutable queda en `target/release/beca.exe`.
+## Actualizaciones
+
+**¿Vienes de la v0.1.0?** Elige **Salir**, [descarga la nueva versión](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/beca.exe), sustituye el archivo anterior en la misma carpeta y ábrelo. Tu modo de escritorio se conserva.
+
+Desde la v0.2.0, Beca consulta la última versión estable de GitHub al abrirse y cada 24 horas. También puedes elegir **Buscar actualizaciones** desde el icono.
+
+- **Aviso predeterminado.** Cuando haya una nueva versión, abre el menú y pulsa **Actualizar a v…**. La opción queda visible aunque Windows silencie la notificación.
+- **Actualizar automáticamente.** Marca esta casilla para que Beca descargue e instale las versiones nuevas y vuelva a abrirse. La pausa se conserva durante el reinicio de la aplicación.
+
+Antes de sustituir el archivo, Beca comprueba el tamaño y la huella SHA-256 de la descarga con los datos de GitHub Releases. Las preferencias se guardan en `%LOCALAPPDATA%\Sangster\Beca`.
+
+## Preguntas frecuentes
+
+<details>
+<summary>¿Qué pasa si bloqueo el equipo o cierro la tapa?</summary>
+
+Beca evita la suspensión por inactividad mediante la API de energía de Windows. Puedes bloquear la sesión o suspender el equipo manualmente. Al cerrar la tapa se aplica la acción configurada en Windows.
+
+</details>
+
+<details>
+<summary>¿Qué ocurre durante una presentación o un juego?</summary>
+
+Cuando Windows informa de una presentación o de una aplicación a pantalla completa, Beca se oculta y mantiene la solicitud de energía activa. Puedes pausarla desde la bandeja.
+
+</details>
+
+<details>
+<summary>¿Cómo quito Beca del equipo?</summary>
+
+Desmarca **Iniciar con Windows**, selecciona **Salir** y elimina el ejecutable. Si quieres borrar también las preferencias, elimina la carpeta `%LOCALAPPDATA%\Sangster\Beca`.
+
+</details>
+
+## Desarrollo
+
+Para compilar en Windows, usa Rust estable con la cadena MSVC, las herramientas de compilación de Visual Studio para C++ y el SDK de Windows.
+
+```powershell
+cargo test
+cargo build --release
+```
+
+El ejecutable queda en `target\release\beca.exe`. El script PowerShell original sigue disponible para mantener también la pantalla encendida desde la terminal.
+
+| Recurso | Uso |
+| --- | --- |
+| [Releases](https://github.com/SangsterPrime/Don-t-Sleep/releases) | Versiones publicadas y descargas portables. |
+| [Actions](https://github.com/SangsterPrime/Don-t-Sleep/actions/workflows/beca-windows.yml) | Pruebas y compilaciones por rama. Abre una ejecución correcta y busca **Artifacts → Beca-Windows-x64** con tu sesión iniciada. |
+| **Code → Download ZIP** | Código fuente del repositorio. |
+
+[Informar de un problema](https://github.com/SangsterPrime/Don-t-Sleep/issues) · [SangsterPrime](https://github.com/SangsterPrime)

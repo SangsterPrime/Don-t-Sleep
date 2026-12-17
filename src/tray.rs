@@ -8,6 +8,9 @@ pub const AUTO: i32 = 2;
 pub const ROAM: i32 = 3;
 pub const LOUNGE: i32 = 4;
 pub const EXIT: i32 = 5;
+pub const STARTUP: i32 = 6;
+pub const CHECK_UPDATE: i32 = 7;
+pub const AUTO_UPDATE: i32 = 8;
 
 pub struct Tray { data: NOTIFYICONDATAW }
 
@@ -19,12 +22,9 @@ impl Tray {
         data.uID = 1;
         data.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
         data.uCallbackMessage = CALLBACK;
-        let ico = include_bytes!("../assets/beca.ico");
-        // A single embedded icon. The directory points at its PNG payload.
-        let offset = u32::from_le_bytes(ico[18..22].try_into().unwrap()) as usize;
-        let payload = &ico[offset..];
-        data.hIcon = CreateIconFromResourceEx(payload.as_ptr(), payload.len() as u32, 1,
-                                               0x00030000, 32, 32, LR_DEFAULTCOLOR);
+        let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+        data.hIcon = LoadImageW(instance, 1usize as *const u16, IMAGE_ICON,
+                                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
         if data.hIcon.is_null() { return Err("Windows no pudo cargar el icono de Beca.".into()); }
         let tray = Self { data };
         // Explorer may be restarting. TaskbarCreated will register it again.
@@ -42,7 +42,20 @@ impl Tray {
         Shell_NotifyIconW(NIM_MODIFY, &self.data);
     }
 
-    pub unsafe fn menu(&self, active: bool, mode: Mode) -> i32 {
+    pub unsafe fn notify(&self, title: &str, text: &str) {
+        let mut data = self.data;
+        data.uFlags = NIF_INFO;
+        data.dwInfoFlags = NIIF_INFO;
+        let mut heading = [0u16; 64];
+        let mut body = [0u16; 256];
+        for (dest, ch) in heading[..63].iter_mut().zip(title.encode_utf16()) { *dest = ch; }
+        for (dest, ch) in body[..255].iter_mut().zip(text.encode_utf16()) { *dest = ch; }
+        data.szInfoTitle = heading;
+        data.szInfo = body;
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+
+    pub unsafe fn menu(&self, active: bool, mode: Mode, startup: bool, updates: &crate::update::Updates) -> i32 {
         let menu = CreatePopupMenu();
         if menu.is_null() { return 0; }
         let action = if active { w!("Desactivar Don’t Sleep") } else { w!("Activar Don’t Sleep") };
@@ -56,6 +69,15 @@ impl Tray {
             let flags = if mode == choice { MF_STRING | MF_CHECKED } else { MF_STRING };
             AppendMenuW(menu, flags, id as usize, label);
         }
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        let flags = if startup { MF_STRING | MF_CHECKED } else { MF_STRING };
+        AppendMenuW(menu, flags, STARTUP as usize, w!("Iniciar con Windows"));
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        let flags = if updates.automatic { MF_CHECKED } else { MF_STRING };
+        AppendMenuW(menu, flags, AUTO_UPDATE as usize, w!("Actualizar automáticamente"));
+        let label: Vec<u16> = updates.label().encode_utf16().chain(Some(0)).collect();
+        let flags = if updates.busy() { MF_GRAYED } else { MF_STRING };
+        AppendMenuW(menu, flags, CHECK_UPDATE as usize, label.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         AppendMenuW(menu, MF_STRING, EXIT as usize, w!("Salir"));
         let mut pt: POINT = mem::zeroed();
