@@ -108,10 +108,15 @@ impl App {
             let mut status = 0;
             SHQueryUserNotificationState(&mut status);
             let was_hidden = self.hidden;
-            self.hidden = matches!(status, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_BUSY);
+            self.hidden = matches!(status, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_BUSY | QUNS_NOT_PRESENT);
             self.on_desktop = desktop::foreground_is_desktop();
+            let old_area = self.area;
             if SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut self.area as *mut RECT).cast(), 0) == 0 {
                 return Err(io::Error::last_os_error().to_string());
+            }
+            if (old_area.left, old_area.top, old_area.right, old_area.bottom)
+                != (self.area.left, self.area.top, self.area.right, self.area.bottom) {
+                self.last_scan = None;
             }
             if self.hidden != was_hidden {
                 let interval = if self.hidden { 1000 } else { 140 };
@@ -125,13 +130,18 @@ impl App {
         if self.mode != Mode::Lounge && self.last_scan.map_or(true, |t| now.duration_since(t) >= Duration::from_secs(20)) {
             self.desktop.refresh(); self.last_scan = Some(now);
         }
-        if let Some(result) = self.desktop.latest() { self.places = result; }
+        if let Some(result) = self.desktop.latest() {
+            let area = self.area;
+            self.places = result.map(|mut all| {
+                all.retain(|&(x, y)| x >= area.left && x < area.right && y >= area.top && y < area.bottom);
+                all
+            });
+        }
         let ms = now.duration_since(start).as_millis() as u64;
         let mut state = pose(ms);
         let area = self.area;
         // Use only folders on the same (primary) work area as the pet.
-        let points = self.places.as_ref().map(|all| all.iter().filter(|&&(x,y)|
-            x >= area.left && x < area.right && y >= area.top && y < area.bottom).collect::<Vec<_>>());
+        let points = self.places.as_deref();
         if state != Pose::Wink && (self.mode == Mode::Lounge ||
             self.mode == Mode::Auto && points.as_ref().is_some_and(|p| p.is_empty())) {
             state = Pose::Lounge((ms / 700) % 2 == 0);
@@ -148,7 +158,7 @@ impl App {
             x = (x - scale(offset)).max(left);
             if self.on_desktop {
                 if let Some(points) = points.as_ref().filter(|p| !p.is_empty()) {
-                    let &(fx, fy) = points[(ms / 9500) as usize % points.len()];
+                    let (fx, fy) = points[(ms / 9500) as usize % points.len()];
                     let target = ((fx + scale(60)).clamp(left, right), (fy - scale(36)).clamp(top, bottom));
                     let (px, py) = self.roam_origin.unwrap_or(corner);
                     let step = scale(10).max(1);
@@ -174,6 +184,24 @@ impl App {
         Ok(())
     }
 
+    unsafe fn action(&mut self, id: i32) -> Result<bool, String> {
+        let active = self.since.is_some();
+        match id {
+            x if x == REREGISTER as i32 => { self.tray.register(); self.tray.status(active); }
+            tray::EXIT => return Ok(false),
+            tray::TOGGLE => self.set_active(!active)?,
+            x if x == STOP as i32 => self.set_active(false)?,
+            tray::AUTO | tray::ROAM | tray::LOUNGE => {
+                self.mode = match id { tray::AUTO => Mode::Auto, tray::ROAM => Mode::Roam, _ => Mode::Lounge };
+                self.last_scan = None;
+                if let Err(e) = self.mode.save() { error_message(&format!("El modo se aplicó, pero no se pudo guardar: {e}")); }
+                self.tick()?;
+            }
+            _ => (),
+        }
+        Ok(true)
+    }
+
     unsafe fn run(&mut self) -> Result<(), String> {
         self.set_active(true)?;
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
@@ -187,19 +215,7 @@ impl App {
             } else if msg.hwnd == self.hwnd && msg.message == ACTION {
                 let active = self.since.is_some();
                 let id = if msg.wParam == MENU { self.tray.menu(active, self.mode) } else { msg.wParam as i32 };
-                match id {
-                    x if x == REREGISTER as i32 => { self.tray.register(); self.tray.status(active); }
-                    tray::EXIT => break,
-                    tray::TOGGLE => self.set_active(!active)?,
-                    x if x == STOP as i32 => self.set_active(false)?,
-                    tray::AUTO | tray::ROAM | tray::LOUNGE => {
-                        self.mode = match id { tray::AUTO => Mode::Auto, tray::ROAM => Mode::Roam, _ => Mode::Lounge };
-                        self.last_scan = None;
-                        if let Err(e) = self.mode.save() { error_message(&format!("El modo se aplicó, pero no se pudo guardar: {e}")); }
-                        self.tick()?;
-                    }
-                    _ => (),
-                }
+                if !self.action(id)? { break; }
             } else {
                 TranslateMessage(&msg); DispatchMessageW(&msg);
             }
@@ -215,7 +231,7 @@ impl Drop for App {
     } }
 }
 
-unsafe fn launch() -> Result<(), String> {
+unsafe fn with_window(run: impl FnOnce(&mut App) -> Result<(), String>) -> Result<(), String> {
     let lock = CreateMutexW(ptr::null(), 0, w!("Local\\Sangster.Beca.DontSleep"));
     if lock.is_null() { return Err(io::Error::last_os_error().to_string()); }
     if GetLastError() == ERROR_ALREADY_EXISTS { CloseHandle(lock); return Ok(()); }
@@ -234,19 +250,48 @@ unsafe fn launch() -> Result<(), String> {
     let mut app = App { hwnd, art, tray: tray::Tray::new(hwnd)?, desktop: Desktop::new(), dpi: dpi as i32,
         mode: Mode::load(), since: None, places: None, last_scan: None, last_shell_check: None, hidden: false,
         on_desktop: false, visible: false, last: None, roam_origin: None, area: mem::zeroed() };
-    let result = app.run();
+    let result = run(&mut app);
     drop(app);
     DestroyWindow(hwnd); CloseHandle(lock);
     result
 }
 
 fn main() {
-    if let Err(e) = unsafe { launch() } { error_message(&e); }
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if com.is_err() { error_message("Windows no pudo iniciar la sesión de escritorio de Beca."); return; }
+        let result = with_window(|app| app.run());
+        CoUninitialize();
+        if let Err(e) = result { error_message(&e); }
+    }
 }
 
 #[cfg(test)]
 mod native_tests {
     use super::*;
+    #[test]
+    fn click_on_the_window_releases_power_and_stops_animation() {
+        unsafe {
+            with_window(|app| {
+                app.set_active(true)?;
+                assert!(app.since.is_some());
+                // Exercise the native window procedure, its posted command and the same
+                // action handler used by the production message loop.
+                SendMessageW(app.hwnd, WM_LBUTTONDOWN, 0, 0);
+                let mut msg: MSG = mem::zeroed();
+                assert_ne!(PeekMessageW(&mut msg, app.hwnd, ACTION, ACTION, PM_REMOVE), 0);
+                assert_eq!(msg.wParam, STOP);
+                app.action(msg.wParam as i32)?;
+                assert!(app.since.is_none());
+                assert_eq!(IsWindowVisible(app.hwnd), 0);
+                app.action(tray::TOGGLE)?;
+                assert!(app.since.is_some());
+                app.set_active(false)
+            }).expect("create the desktop window and toggle Beca");
+        }
+    }
+
     #[test]
     fn embedded_frames_and_power_request_work_on_windows() {
         let art = Art::load(96).expect("load embedded DIB frames");

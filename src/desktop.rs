@@ -2,7 +2,7 @@
 // cannot stall animation, the tray, or releasing the power request.
 use std::{ptr, sync::mpsc::{self, Receiver, SyncSender}, thread};
 use windows::{core::{Interface, Result, VARIANT}, Win32::{
-    System::{Com::*, SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER}},
+    System::{Com::*, SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER, SFGAO_STREAM}},
     UI::Shell::*,
 }};
 use windows_sys::{w, Win32::{Foundation::POINT, Graphics::Gdi::ClientToScreen, UI::WindowsAndMessaging::*}};
@@ -28,8 +28,8 @@ unsafe fn read_places() -> Result<Places> {
         let item = layout.Item(i)?;
         if item.is_null() { continue; }
         let mask = SFGAO_FOLDER.0 | SFGAO_FILESYSTEM.0;
-        let mut attrs = mask;
-        if folder.GetAttributesOf(&[item as *const _], &mut attrs).is_ok() && attrs & mask == mask {
+        let mut attrs = mask | SFGAO_STREAM.0;
+        if folder.GetAttributesOf(&[item as *const _], &mut attrs).is_ok() && attrs & (mask | SFGAO_STREAM.0) == mask {
             if let Ok(p) = layout.GetItemPosition(item) {
                 let mut pt = POINT { x: p.x, y: p.y };
                 if ClientToScreen(icons, &mut pt) != 0 { points.push((pt.x, pt.y)); }
