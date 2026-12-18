@@ -9,26 +9,15 @@ mod native_tests;
 
 use self::{events::*, window::with_window};
 use crate::{
-    avatar::{
-        art::Art,
-        lounge,
-        motion::{self, Pose},
-    },
-    platform::{
-        desktop::{Desktop, Places},
-        startup, tray,
-    },
+    avatar::art::Art,
+    platform::{startup, tray},
     settings::Mode,
     updates,
 };
-use std::{env, io, mem, ptr, sync::atomic::Ordering, time::Instant};
+use std::{env, io, mem, ptr, sync::atomic::Ordering};
 use windows_sys::{
     w,
-    Win32::{
-        Foundation::{HWND, RECT},
-        System::Power::*,
-        UI::WindowsAndMessaging::*,
-    },
+    Win32::{Foundation::HWND, System::Power::*, UI::WindowsAndMessaging::*},
 };
 
 fn error_message(text: &str) {
@@ -44,53 +33,24 @@ fn error_message(text: &str) {
 }
 
 struct App {
-    lounge: Option<lounge::Lounge>,
-    updates: updates::Updates,
     hwnd: HWND,
-    art: Art,
     tray: tray::Tray,
-    desktop: Desktop,
-    dpi: i32,
-    mode: Mode,
-    since: Option<Instant>,
-    places: Option<Places>,
-    last_scan: Option<Instant>,
-    last_shell_check: Option<Instant>,
-    hidden: bool,
-    on_desktop: bool,
-    visible: bool,
-    last: Option<(Pose, i32, i32)>,
-    walker: motion::Walker,
-    tick_ms: u32,
-    area: RECT,
+    updates: updates::Updates,
+    animation: animation::Animation,
 }
 
 impl App {
     unsafe fn new(hwnd: HWND, art: Art, dpi: i32) -> Result<Self, String> {
         Ok(Self {
-            lounge: None,
-            updates: updates::Updates::default(),
             hwnd,
-            art,
             tray: tray::Tray::new(hwnd)?,
-            desktop: Desktop::new(),
-            dpi,
-            mode: Mode::load(),
-            since: None,
-            places: None,
-            last_scan: None,
-            last_shell_check: None,
-            hidden: false,
-            on_desktop: false,
-            visible: false,
-            last: None,
-            walker: motion::Walker::default(),
-            tick_ms: 0,
-            area: mem::zeroed(),
+            updates: updates::Updates::default(),
+            animation: animation::Animation::new(hwnd, art, dpi),
         })
     }
+
     unsafe fn set_active(&mut self, active: bool) -> Result<(), String> {
-        if active == self.since.is_some() {
+        if active == self.animation.active() {
             return Ok(());
         }
         let flags = if active {
@@ -102,27 +62,16 @@ impl App {
             return Err("Windows rechazó la solicitud de energía.".into());
         }
         if active {
-            self.since = Some(Instant::now());
-            self.lounge = None;
-            self.last_shell_check = None;
-            self.last_scan = None;
-            self.places = None;
-            self.walker = motion::Walker::default();
-            self.last = None;
-            self.tick_ms = 0;
-            self.tick()?;
+            self.animation.start()?;
         } else {
-            self.since = None;
-            KillTimer(self.hwnd, TICK);
-            ShowWindow(self.hwnd, SW_HIDE);
-            self.visible = false;
+            self.animation.stop();
         }
         self.tray.status(active);
         Ok(())
     }
 
     unsafe fn action(&mut self, id: i32) -> Result<bool, String> {
-        let active = self.since.is_some();
+        let active = self.animation.active();
         match id {
             x if x == REREGISTER as i32 => {
                 self.tray.register();
@@ -133,16 +82,16 @@ impl App {
             tray::TOGGLE => self.set_active(!active)?,
             x if x == STOP as i32 => self.set_active(false)?,
             tray::AUTO | tray::ROAM | tray::LOUNGE => {
-                self.mode = match id {
+                let mode = match id {
                     tray::AUTO => Mode::Auto,
                     tray::ROAM => Mode::Roam,
                     _ => Mode::Lounge,
                 };
-                self.last_scan = None;
-                if let Err(e) = self.mode.save() {
+                self.animation.set_mode(mode);
+                if let Err(e) = mode.save() {
                     error_message(&format!("El modo se aplicó, pero no se pudo guardar: {e}"));
                 }
-                self.tick()?;
+                self.animation.tick()?;
             }
             _ => (),
         }
@@ -172,18 +121,18 @@ impl App {
             }
             if msg.hwnd == self.hwnd && msg.message == WM_TIMER {
                 match msg.wParam {
-                    TICK => self.tick()?,
+                    TICK => self.animation.tick()?,
                     CHECK => self.begin_update(false),
                     POLL => self.finish_update(),
                     _ => (),
                 }
             } else if msg.hwnd == self.hwnd && msg.message == ACTION {
-                let active = self.since.is_some();
+                let active = self.animation.active();
                 let id = if msg.wParam == MENU {
                     let startup = startup::enabled().unwrap_or(false);
                     let selected = self.tray.menu(
                         active,
-                        self.mode,
+                        self.animation.mode(),
                         startup,
                         &self.updates.label(),
                         self.updates.busy(),
@@ -215,9 +164,11 @@ impl App {
 impl Drop for App {
     fn drop(&mut self) {
         unsafe {
-            if self.since.is_some() {
+            if self.animation.active() {
                 SetThreadExecutionState(ES_CONTINUOUS);
             }
+            KillTimer(self.hwnd, CHECK);
+            KillTimer(self.hwnd, POLL);
             KillTimer(self.hwnd, TICK);
         }
     }

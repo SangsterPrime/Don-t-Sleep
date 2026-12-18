@@ -33,7 +33,9 @@ fn shell_link() -> Result<IShellLinkW> {
 }
 
 fn terminated(buffer: &[u16]) -> io::Result<&[u16]> {
-    let end = buffer.iter().position(|&ch| ch == 0)
+    let end = buffer
+        .iter()
+        .position(|&ch| ch == 0)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Campo de acceso incompleto."))?;
     Ok(&buffer[..end])
 }
@@ -51,11 +53,18 @@ fn owned(path: &Path, expected: &Path) -> Result<bool> {
     unsafe {
         file.Load(&HSTRING::from(path.as_os_str()), STGM_READ)?;
         link.GetDescription(&mut description)?;
-        link.GetPath(&mut target, std::ptr::null_mut(), windows::Win32::UI::Shell::SLGP_RAWPATH.0 as u32)?;
+        link.GetPath(
+            &mut target,
+            std::ptr::null_mut(),
+            windows::Win32::UI::Shell::SLGP_RAWPATH.0 as u32,
+        )?;
         link.GetArguments(&mut arguments)?;
     }
     let target = std::ffi::OsString::from_wide(terminated(&target)?);
-    let known = terminated(&description)?.iter().copied().eq(DESCRIPTION.encode_utf16());
+    let known = terminated(&description)?
+        .iter()
+        .copied()
+        .eq(DESCRIPTION.encode_utf16());
     if !known || target != expected.as_os_str() || !terminated(&arguments)?.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,

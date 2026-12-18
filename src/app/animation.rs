@@ -1,19 +1,20 @@
 //! Actualización del escritorio, cadencia y dibujo en el hilo de la ventana.
-use super::{events::TICK, App};
+use super::events::TICK;
 use crate::{
     avatar::{
+        art::Art,
         lounge,
         motion::{self, pose, Pose},
     },
-    platform::desktop,
+    platform::desktop::{self, Desktop, Places},
     settings::Mode,
 };
 use std::{
-    io,
+    io, mem,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{POINT, RECT},
+    Foundation::{HWND, POINT, RECT},
     UI::{Shell::*, WindowsAndMessaging::*},
 };
 
@@ -22,7 +23,81 @@ fn show_lounge(state: Pose, mode: Mode, folders: Option<&[(i32, i32)]>) -> bool 
         && (mode == Mode::Lounge || (mode == Mode::Auto && matches!(folders, Some([]))))
 }
 
-impl App {
+pub(super) struct Animation {
+    lounge: Option<lounge::Lounge>,
+    hwnd: HWND,
+    art: Art,
+    desktop: Desktop,
+    dpi: i32,
+    mode: Mode,
+    since: Option<Instant>,
+    places: Option<Places>,
+    last_scan: Option<Instant>,
+    last_shell_check: Option<Instant>,
+    hidden: bool,
+    on_desktop: bool,
+    visible: bool,
+    last: Option<(Pose, i32, i32)>,
+    walker: motion::Walker,
+    tick_ms: u32,
+    area: RECT,
+}
+
+impl Animation {
+    pub(super) fn new(hwnd: HWND, art: Art, dpi: i32) -> Self {
+        Self {
+            lounge: None,
+            hwnd,
+            art,
+            desktop: Desktop::new(),
+            dpi,
+            mode: Mode::load(),
+            since: None,
+            places: None,
+            last_scan: None,
+            last_shell_check: None,
+            hidden: false,
+            on_desktop: false,
+            visible: false,
+            last: None,
+            walker: motion::Walker::default(),
+            tick_ms: 0,
+            area: unsafe { mem::zeroed() },
+        }
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.since.is_some()
+    }
+
+    pub(super) fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub(super) fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.last_scan = None;
+    }
+
+    pub(super) unsafe fn start(&mut self) -> Result<(), String> {
+        self.since = Some(Instant::now());
+        self.lounge = None;
+        self.last_shell_check = None;
+        self.last_scan = None;
+        self.places = None;
+        self.walker = motion::Walker::default();
+        self.last = None;
+        self.tick_ms = 0;
+        self.tick()
+    }
+
+    pub(super) unsafe fn stop(&mut self) {
+        self.since = None;
+        KillTimer(self.hwnd, TICK);
+        ShowWindow(self.hwnd, SW_HIDE);
+        self.visible = false;
+    }
+
     unsafe fn set_tick_interval(&mut self, interval: u32) -> Result<(), String> {
         if self.tick_ms != interval {
             if SetTimer(self.hwnd, TICK, interval, None) == 0 {

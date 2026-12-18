@@ -20,10 +20,6 @@ jobs:
         run: cargo test --locked
       - name: Revisar el código con Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Mostrar diferencias de formato
+      - name: Verificar el formato de Rust
         if: always()
-        run: |
-          cargo fmt --all
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git diff --no-color -- src build.rs
-          Write-Output "Fin de formato"
+        run: cargo fmt --all -- --check

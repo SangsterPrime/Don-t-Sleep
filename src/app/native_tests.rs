@@ -18,7 +18,7 @@ fn click_on_the_window_releases_power_and_stops_animation() {
     unsafe {
         with_window(|app| {
             app.set_active(true)?;
-            assert!(app.since.is_some());
+            assert!(app.animation.active());
             // Exercise the native window procedure, its posted command and the same
             // action handler used by the production message loop.
             SendMessageW(app.hwnd, WM_LBUTTONDOWN, 0, 0);
@@ -29,10 +29,14 @@ fn click_on_the_window_releases_power_and_stops_animation() {
             );
             assert_eq!(msg.wParam, STOP);
             app.action(msg.wParam as i32)?;
-            assert!(app.since.is_none());
+            assert!(!app.animation.active());
+            // Un temporizador que ya estaba en la cola no debe reactivar el avatar.
+            app.animation.tick()?;
+            app.action(STOP as i32)?;
+            assert!(!app.animation.active());
             assert_eq!(IsWindowVisible(app.hwnd), 0);
             app.action(tray::TOGGLE)?;
-            assert!(app.since.is_some());
+            assert!(app.animation.active());
             app.set_active(false)
         })
         .expect("create the desktop window and toggle Beca");
