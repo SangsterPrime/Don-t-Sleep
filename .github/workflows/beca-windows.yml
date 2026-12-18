@@ -1,68 +1,26 @@
 name: Beca para Windows
 on:
   push:
-    branches: [dev, main, 'feat/**']
+    branches: [dev, main, 'feat/**', 'security/**']
   pull_request:
     branches: [dev, main]
+
 permissions:
   contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Leer la versión de Beca
-        id: version
-        run: |
-          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
-          $version = $metadata.packages[0].version
-          if (!$version) { throw "Falta la versión de Beca" }
-          "tag=v$version" >> $env:GITHUB_OUTPUT
-      - name: Probar movimiento, recursos y solicitud de energía
-        run: cargo test
-      - name: Compilar Beca
-        run: cargo build --release
-      - name: Comprobar el icono y la versión del ejecutable
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          $file = Get-Item target/release/beca.exe
-          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($file.FullName)
-          if (!$icon) { throw "Falta el icono de Beca" }
-          $icon.Dispose()
-          if ("v$($file.VersionInfo.ProductVersion)" -ne "${{ steps.version.outputs.tag }}") {
-            throw "La versión del ejecutable y la etiqueta deben coincidir"
-          }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          name: Beca-Windows-x64
-          path: target/release/beca.exe
-          if-no-files-found: error
-
-  publicar:
-    needs: windows
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency: beca-release
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Beca-Windows-x64
-      - name: Publicar el ejecutable y el ZIP si la versión es nueva
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.windows.outputs.tag }}
+          persist-credentials: false
+      - name: Resolver y registrar las versiones para la revisión inicial
         run: |
-          set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "La versión $TAG ya está publicada."
-            exit 0
-          fi
-          zip -j Beca-Windows-x64.zip beca.exe
-          gh release create "$TAG" beca.exe Beca-Windows-x64.zip \
-            --target "$GITHUB_SHA" --title "Beca $TAG · Windows x64" \
-            --notes "Descarga beca.exe para Windows 11 x64. Si vienes de la v0.2.0 o posterior, puedes actualizar desde el icono de Beca junto al reloj. Para ver las animaciones, elige Jugar en el puff. Para explorar carpetas, selecciona Merodear y vuelve al escritorio."
+          cargo generate-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content Cargo.lock
+          Write-Output "Fin de Cargo.lock"
+      - name: Verificar el proyecto y las pruebas sin abrir Beca
+        run: cargo check --locked --all-targets

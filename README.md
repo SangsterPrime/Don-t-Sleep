@@ -9,7 +9,7 @@
 **Beca mantiene tu PC despierto mientras tú te tomas un descanso.**  
 Una compañera de escritorio para Windows 11 x64, hecha en Rust.
 
-**[Descargar beca.exe](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/beca.exe)** &nbsp; · &nbsp; [ZIP portable](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/Beca-Windows-x64.zip) &nbsp; · &nbsp; [Versiones](https://github.com/SangsterPrime/Don-t-Sleep/releases)
+**Versión de desarrollo en revisión de seguridad. Las descargas y la publicación están suspendidas en esta rama.**
 
 [Primeros pasos](#primeros-pasos) &nbsp; · &nbsp; [Controles](#controles) &nbsp; · &nbsp; [Actualizaciones](#actualizaciones) &nbsp; · &nbsp; [Desarrollo](#desarrollo)
 
@@ -32,12 +32,7 @@ En **Jugar en el puff**, Beca mueve el mando, mira hacia ti, da una calada y rea
 
 ## Primeros pasos
 
-| Para Windows 11 de 64 bits | Cómo abrir Beca |
-| --- | --- |
-| **[beca.exe](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/beca.exe)** | Guarda el archivo en una carpeta propia y haz doble clic. |
-| [Beca-Windows-x64.zip](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/Beca-Windows-x64.zip) | Extrae el mismo ejecutable y ábrelo. |
-
-Elige una descarga. Los dibujos vienen dentro del ejecutable y la aplicación funciona con una cuenta normal de Windows. Una carpeta con permisos de escritura, como `%LOCALAPPDATA%\Programs\Beca`, permite actualizarla en el mismo lugar.
+Esta rama se revisa en Windows 11 x64. Si Defender aisló una copia anterior, mantenla en cuarentena.
 
 ## Controles
 
@@ -60,14 +55,7 @@ La casilla administra su propio acceso directo en la carpeta de inicio. Si creas
 
 ## Actualizaciones
 
-**¿Vienes de la v0.1.0?** Elige **Salir**, [descarga la nueva versión](https://github.com/SangsterPrime/Don-t-Sleep/releases/latest/download/beca.exe), sustituye el archivo anterior en la misma carpeta y ábrelo. Tu modo de escritorio se conserva.
-
-Desde la v0.2.0, Beca consulta la última versión estable de GitHub al abrirse y cada 24 horas. También puedes elegir **Buscar actualizaciones** desde el icono.
-
-- **Aviso predeterminado.** Cuando haya una nueva versión, abre el menú y pulsa **Actualizar a v…**. La opción queda visible aunque Windows silencie la notificación.
-- **Actualizar automáticamente.** Marca esta casilla para que Beca descargue e instale las versiones nuevas y vuelva a abrirse. La pausa se conserva durante el reinicio de la aplicación.
-
-Antes de sustituir el archivo, Beca comprueba el tamaño y la huella SHA-256 de la descarga con los datos de GitHub Releases. Las preferencias se guardan en `%LOCALAPPDATA%\Sangster\Beca`.
+Beca consulta la versión estable al abrirse y cada 24 horas. También puedes elegir **Buscar actualizaciones** en la bandeja. Esta rama solo avisa. La preferencia antigua de instalación automática se ignora y el programa no descarga, sustituye ni ejecuta archivos de una publicación.
 
 ## Preguntas frecuentes
 
@@ -96,17 +84,4 @@ Desmarca **Iniciar con Windows**, selecciona **Salir** y elimina el ejecutable. 
 
 Para compilar en Windows, usa Rust estable con la cadena MSVC, las herramientas de compilación de Visual Studio para C++ y el SDK de Windows.
 
-```powershell
-cargo test
-cargo build --release
-```
-
-El ejecutable queda en `target\release\beca.exe`. El script PowerShell original sigue disponible para mantener también la pantalla encendida desde la terminal.
-
-| Recurso | Uso |
-| --- | --- |
-| [Releases](https://github.com/SangsterPrime/Don-t-Sleep/releases) | Versiones publicadas y descargas portables. |
-| [Actions](https://github.com/SangsterPrime/Don-t-Sleep/actions/workflows/beca-windows.yml) | Pruebas y compilaciones por rama. Abre una ejecución correcta y busca **Artifacts → Beca-Windows-x64** con tu sesión iniciada. |
-| **Code → Download ZIP** | Código fuente del repositorio. |
-
-[Informar de un problema](https://github.com/SangsterPrime/Don-t-Sleep/issues) · [SangsterPrime](https://github.com/SangsterPrime)
+[Ver las comprobaciones en Windows](https://github.com/SangsterPrime/Don-t-Sleep/actions/workflows/beca-windows.yml)
