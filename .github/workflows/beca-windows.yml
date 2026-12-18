@@ -13,14 +13,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Resolver y registrar las versiones para la revisión inicial
+      - name: Probar en Windows con versiones fijadas
+        run: cargo test --locked
+      - name: Revisar el código con Clippy
+        run: cargo clippy --locked --all-targets
+      - name: Mostrar diferencias de formato
+        if: always()
         run: |
-          cargo generate-lockfile
+          cargo fmt --all
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-Content Cargo.lock
-          Write-Output "Fin de Cargo.lock"
-      - name: Verificar el proyecto y las pruebas sin abrir Beca
-        run: cargo check --locked --all-targets
+          git diff --no-color -- src build.rs
+          Write-Output "Fin de formato"

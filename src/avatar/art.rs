@@ -1,5 +1,5 @@
-use crate::lounge;
-use crate::motion::{Pose, CELL_H, CELL_W, COUNTS};
+use super::lounge;
+use super::motion::{Pose, CELL_H, CELL_W, COUNTS};
 use std::{io, mem, ptr};
 use windows_sys::Win32::{Foundation::{POINT, SIZE}, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
@@ -79,8 +79,8 @@ pub struct Art { intro: Vec<Frame>, lounge: Vec<Frame>, rows: Vec<Vec<Frame>> }
 
 impl Art {
     pub fn load(dpi: u32) -> Result<Self> {
-        let sheet = decode(include_bytes!("../assets/beca.png"))?;
-        let greeting = decode(include_bytes!("../assets/greeting.png"))?;
+        let sheet = decode(include_bytes!("../../assets/beca.png"))?;
+        let greeting = decode(include_bytes!("../../assets/greeting.png"))?;
         let (width, height) = (224, 210);
         if greeting.width != width * 3 || greeting.height != height * 2 {
             return Err("Dimensiones del saludo incorrectas.".into());
@@ -105,7 +105,7 @@ impl Art {
             }
             rows.push(frames);
         }
-        let game = decode(include_bytes!("../assets/lounge.png"))?;
+        let game = decode(include_bytes!("../../assets/lounge.png"))?;
         if game.width != lounge::WIDTH * lounge::COLUMNS
             || game.height != lounge::HEIGHT * (lounge::FRAMES / lounge::COLUMNS)
         {

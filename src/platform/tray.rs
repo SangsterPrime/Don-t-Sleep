@@ -1,4 +1,4 @@
-use crate::Mode;
+use crate::settings::Mode;
 use std::{mem, ptr};
 use windows_sys::{w, Win32::{Foundation::{HWND, POINT}, UI::{Shell::*, WindowsAndMessaging::*}}};
 

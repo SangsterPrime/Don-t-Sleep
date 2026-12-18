@@ -1,5 +1,5 @@
 //! Consulta de versiones. Solo se entrega un número de versión a la interfaz.
-use crate::http;
+mod http;
 use semver::Version;
 use serde::Deserialize;
 use std::{
