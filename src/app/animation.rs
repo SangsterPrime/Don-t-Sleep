@@ -1,11 +1,17 @@
 //! Actualización del escritorio, cadencia y dibujo en el hilo de la ventana.
-use super::{App, events::TICK};
+use super::{events::TICK, App};
 use crate::{
-    avatar::{lounge, motion::{self, pose, Pose}},
+    avatar::{
+        lounge,
+        motion::{self, pose, Pose},
+    },
     platform::desktop,
     settings::Mode,
 };
-use std::{io, time::{Duration, Instant}};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 use windows_sys::Win32::{
     Foundation::{POINT, RECT},
     UI::{Shell::*, WindowsAndMessaging::*},
@@ -28,7 +34,9 @@ impl App {
     }
 
     pub(super) unsafe fn tick(&mut self) -> Result<(), String> {
-        let Some(start) = self.since else { return Ok(()); };
+        let Some(start) = self.since else {
+            return Ok(());
+        };
         let now = Instant::now();
         self.refresh_shell(now)?;
         if self.hidden {
@@ -45,18 +53,35 @@ impl App {
     }
 
     unsafe fn refresh_shell(&mut self, now: Instant) -> Result<(), String> {
-        if self.last_shell_check.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(1)) {
+        if self
+            .last_shell_check
+            .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(1))
+        {
             self.last_shell_check = Some(now);
             let mut status = 0;
             SHQueryUserNotificationState(&mut status);
-            self.hidden = matches!(status, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_BUSY | QUNS_NOT_PRESENT);
+            self.hidden = matches!(
+                status,
+                QUNS_RUNNING_D3D_FULL_SCREEN
+                    | QUNS_PRESENTATION_MODE
+                    | QUNS_BUSY
+                    | QUNS_NOT_PRESENT
+            );
             self.on_desktop = desktop::foreground_is_desktop();
             let old_area = self.area;
-            if SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut self.area as *mut RECT).cast(), 0) == 0 {
+            if SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut self.area as *mut RECT).cast(), 0)
+                == 0
+            {
                 return Err(io::Error::last_os_error().to_string());
             }
             if (old_area.left, old_area.top, old_area.right, old_area.bottom)
-                != (self.area.left, self.area.top, self.area.right, self.area.bottom) {
+                != (
+                    self.area.left,
+                    self.area.top,
+                    self.area.right,
+                    self.area.bottom,
+                )
+            {
                 self.last_scan = None;
             }
         }
@@ -64,13 +89,20 @@ impl App {
     }
 
     fn refresh_folders(&mut self, now: Instant) {
-        if self.mode != Mode::Lounge && self.last_scan.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(20)) {
-            self.desktop.refresh(); self.last_scan = Some(now);
+        if self.mode != Mode::Lounge
+            && self
+                .last_scan
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(20))
+        {
+            self.desktop.refresh();
+            self.last_scan = Some(now);
         }
         if let Some(result) = self.desktop.latest() {
             let area = self.area;
             self.places = result.map(|mut all| {
-                all.retain(|&(x, y)| x >= area.left && x < area.right && y >= area.top && y < area.bottom);
+                all.retain(|&(x, y)| {
+                    x >= area.left && x < area.right && y >= area.top && y < area.bottom
+                });
                 all
             });
         }
@@ -101,7 +133,11 @@ impl App {
                 corner,
                 scale: self.dpi as f64 / 96.0,
             };
-            let folders = if self.on_desktop { points.unwrap_or_default() } else { &[] };
+            let folders = if self.on_desktop {
+                points.unwrap_or_default()
+            } else {
+                &[]
+            };
             let (sprite, location) = self.walker.step(ms, &stage, folders);
             state = sprite;
             location
@@ -115,16 +151,17 @@ impl App {
             _ => lounge::TICK_MS,
         };
         self.set_tick_interval(interval)?;
-        let key = (state,x,y);
+        let key = (state, x, y);
         if self.last != Some(key) {
-            self.art.frame(state).paint(self.hwnd, POINT { x,y })?;
+            self.art.frame(state).paint(self.hwnd, POINT { x, y })?;
             self.last = Some(key);
         }
-        if !self.visible { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); self.visible = true; }
+        if !self.visible {
+            ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            self.visible = true;
+        }
         Ok(())
     }
-
-
 }
 
 #[cfg(test)]
@@ -136,7 +173,7 @@ mod tests {
         let walking = Pose::Sprite { row: 0, column: 0 };
         assert!(!show_lounge(Pose::Greeting(1), Mode::Lounge, Some(&[])));
         assert!(!show_lounge(walking, Mode::Auto, None));
-        assert!(!show_lounge(walking, Mode::Auto, Some(&[(1,2)])));
+        assert!(!show_lounge(walking, Mode::Auto, Some(&[(1, 2)])));
         assert!(show_lounge(walking, Mode::Auto, Some(&[])));
         assert!(show_lounge(walking, Mode::Lounge, None));
         assert!(!show_lounge(walking, Mode::Roam, Some(&[])));

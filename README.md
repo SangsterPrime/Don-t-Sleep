@@ -85,3 +85,29 @@ Desmarca **Iniciar con Windows**, selecciona **Salir** y elimina el ejecutable. 
 Para compilar en Windows, usa Rust estable con la cadena MSVC, las herramientas de compilación de Visual Studio para C++ y el SDK de Windows.
 
 [Ver las comprobaciones en Windows](https://github.com/SangsterPrime/Don-t-Sleep/actions/workflows/beca-windows.yml)
+
+### Dónde hacer cambios
+
+| Ruta | Responsabilidad |
+| --- | --- |
+| [src/main.rs](src/main.rs) | Arranque de la aplicación. |
+| [src/app](src/app) | Ciclo de vida de la ventana, energía, temporizadores, eventos y avisos de bandeja. |
+| [src/avatar](src/avatar) | Movimiento, poses, animación del puff y dibujo de fotogramas. |
+| [src/platform](src/platform) | Integración con el Explorador, la bandeja de Windows y el acceso directo de inicio. |
+| [src/settings.rs](src/settings.rs) | Lectura y guardado del modo de escritorio. |
+| [src/updates](src/updates) | Consulta de la versión estable de GitHub por HTTPS y validación del número de versión. |
+| [assets](assets) | Imágenes, icono y vistas previas. |
+
+El hilo de la ventana coordina los eventos y la solicitud de energía. Las consultas de carpetas y de versiones se ejecutan en hilos separados. La bandeja recibe el texto y el estado de cada opción. El avatar recibe coordenadas y tiempos, sin decidir cuándo usar la red o guardar preferencias.
+
+### Antes de integrar un cambio
+
+Trabaja en una rama desde `dev`, abre la revisión hacia `dev` y reserva la integración en `main` para una versión aprobada. Mantén `Cargo.lock` en el repositorio y revisa los cambios de dependencias junto con su manifiesto.
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+Las pruebas del acceso directo utilizan una carpeta temporal. Las de versiones usan respuestas locales. Las pruebas nativas de ventana y energía requieren un escritorio de Windows. Durante la revisión de seguridad, el flujo de esta rama carece de permisos de publicación y no distribuye ejecutables.

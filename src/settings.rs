@@ -13,7 +13,10 @@ impl Mode {
         let root = env::var_os("LOCALAPPDATA")
             .filter(|s| !s.is_empty())
             .ok_or_else(|| io::Error::other("Falta la carpeta local de Windows."))?;
-        Ok(PathBuf::from(root).join("Sangster").join("Beca").join("modo.txt"))
+        Ok(PathBuf::from(root)
+            .join("Sangster")
+            .join("Beca")
+            .join("modo.txt"))
     }
 
     fn parse(value: &str) -> Self {
@@ -41,7 +44,9 @@ impl Mode {
 
     pub fn save(self) -> io::Result<()> {
         let path = Self::path()?;
-        let parent = path.parent().ok_or_else(|| io::Error::other("Ruta inválida."))?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("Ruta inválida."))?;
         fs::create_dir_all(parent)?;
         let tmp = path.with_extension("tmp");
         fs::write(&tmp, self.key())?;

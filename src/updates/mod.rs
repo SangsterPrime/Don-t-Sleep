@@ -19,21 +19,25 @@ struct Release {
 }
 
 fn parse(bytes: &[u8], current: &str) -> Response {
-    let release: Release = serde_json::from_slice(bytes)
-        .map_err(|_| "Respuesta de GitHub inválida.")?;
+    let release: Release =
+        serde_json::from_slice(bytes).map_err(|_| "Respuesta de GitHub inválida.")?;
     if release.draft || release.prerelease {
         return Ok(None);
     }
-    let tag = release.tag_name.strip_prefix('v').ok_or("Etiqueta inválida.")?;
+    let tag = release
+        .tag_name
+        .strip_prefix('v')
+        .ok_or("Etiqueta inválida.")?;
     let version = Version::parse(tag).map_err(|_| "Versión inválida.")?;
     let installed = Version::parse(current).map_err(|_| "Versión local inválida.")?;
-    Ok((version.pre.is_empty() && version.build.is_empty() && version > installed)
-        .then_some(version))
+    Ok(
+        (version.pre.is_empty() && version.build.is_empty() && version > installed)
+            .then_some(version),
+    )
 }
 
 fn latest() -> Response {
-    let bytes = http::get("api.github.com", LATEST, 1024 * 1024)
-        .map_err(|e| e.to_string())?;
+    let bytes = http::get("api.github.com", LATEST, 1024 * 1024).map_err(|e| e.to_string())?;
     parse(&bytes, CURRENT)
 }
 
@@ -113,7 +117,10 @@ mod tests {
     #[test]
     fn disconnected_worker_releases_the_menu() {
         let (_, recv) = mpsc::channel();
-        let mut updates = Updates { worker: Some(recv), ..Updates::default() };
+        let mut updates = Updates {
+            worker: Some(recv),
+            ..Updates::default()
+        };
         assert!(matches!(updates.poll(), Some((false, Err(_)))));
         assert!(!updates.busy());
     }

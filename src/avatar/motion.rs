@@ -24,7 +24,10 @@ pub fn pose(elapsed_ms: u64) -> Pose {
     if let Some(&frame) = GREETING.get(index as usize) {
         Pose::Greeting(frame)
     } else {
-        Pose::Sprite { row: 0, column: (elapsed_ms / 420 % 6) as usize }
+        Pose::Sprite {
+            row: 0,
+            column: (elapsed_ms / 420 % 6) as usize,
+        }
     }
 }
 
@@ -43,9 +46,15 @@ impl Stage {
     fn beside(&self, folder: Point) -> Point {
         let right = folder.0 + self.px(58);
         let left = folder.0 - self.px(106);
-        let x = if right <= self.bottom_right.0 { right } else { left };
-        (x.clamp(self.top_left.0, self.bottom_right.0),
-         (folder.1 - self.px(23)).clamp(self.top_left.1, self.bottom_right.1))
+        let x = if right <= self.bottom_right.0 {
+            right
+        } else {
+            left
+        };
+        (
+            x.clamp(self.top_left.0, self.bottom_right.0),
+            (folder.1 - self.px(23)).clamp(self.top_left.1, self.bottom_right.1),
+        )
     }
 }
 
@@ -62,7 +71,9 @@ pub struct Walker {
 }
 
 impl Walker {
-    pub fn moving(&self) -> bool { self.speed > 0.0 }
+    pub fn moving(&self) -> bool {
+        self.speed > 0.0
+    }
 
     // The desk is only traversed when it has focus. In other apps, stay near the edge.
     pub fn step(&mut self, ms: u64, stage: &Stage, folders: &[Point]) -> (Pose, Point) {
@@ -71,7 +82,9 @@ impl Walker {
             self.stop = 0;
             self.arrived = None;
             self.visiting = visiting;
-            if !visiting { self.position = None; }
+            if !visiting {
+                self.position = None;
+            }
         }
         let elapsed = ms.saturating_sub(self.last_ms).min(80) as f64 / 1000.0;
         self.last_ms = ms;
@@ -83,12 +96,17 @@ impl Walker {
 
         let target = if visiting {
             stage.beside(folders[self.stop % folders.len()])
-        } else if self.stop % 2 == 0 {
+        } else if self.stop.is_multiple_of(2) {
             stage.corner
         } else {
-            ((stage.corner.0 - stage.px(112)).max(stage.top_left.0), stage.corner.1)
+            (
+                (stage.corner.0 - stage.px(112)).max(stage.top_left.0),
+                stage.corner.1,
+            )
         };
-        let (x, y) = self.position.unwrap_or((stage.corner.0 as f64, stage.corner.1 as f64));
+        let (x, y) = self
+            .position
+            .unwrap_or((stage.corner.0 as f64, stage.corner.1 as f64));
         let dx = target.0 as f64 - x;
         let dy = target.1 as f64 - y;
         let remaining = dx.hypot(dy) / stage.scale;
@@ -101,7 +119,10 @@ impl Walker {
             let state = if visiting {
                 inspect(rested, folders[self.stop % folders.len()].0 < target.0)
             } else if (3000..4200).contains(&rested) {
-                Pose::Sprite { row: 3, column: ((rested - 3000) / 150 % 4) as usize }
+                Pose::Sprite {
+                    row: 3,
+                    column: ((rested - 3000) / 150 % 4) as usize,
+                }
             } else {
                 pose(ms)
             };
@@ -109,17 +130,23 @@ impl Walker {
         }
 
         self.arrived = None;
-        if dx.abs() > 1.0 { self.facing_left = dx < 0.0; }
+        if dx.abs() > 1.0 {
+            self.facing_left = dx < 0.0;
+        }
         // Scale the stride by distance travelled, so slowing down also slows the feet.
         // v² = 2ad bounds the speed for a soft stop at the current destination.
         let acceleration = 440.0;
         let braking = (2.0 * acceleration * remaining).sqrt();
-        self.speed = (self.speed + acceleration * elapsed).min(122.0).min(braking);
+        self.speed = (self.speed + acceleration * elapsed)
+            .min(122.0)
+            .min(braking);
         let advance = (self.speed * elapsed).min(remaining);
         self.distance += advance;
         let fraction = advance / remaining;
-        let next_x = (x + dx * fraction).clamp(stage.top_left.0 as f64, stage.bottom_right.0 as f64);
-        let next_y = (y + dy * fraction).clamp(stage.top_left.1 as f64, stage.bottom_right.1 as f64);
+        let next_x =
+            (x + dx * fraction).clamp(stage.top_left.0 as f64, stage.bottom_right.0 as f64);
+        let next_y =
+            (y + dy * fraction).clamp(stage.top_left.1 as f64, stage.bottom_right.1 as f64);
         self.position = Some((next_x, next_y));
         let row = if self.facing_left { 1 } else { 2 };
         let column = ((self.distance / 10.0) as usize + 2) % 8;
@@ -140,10 +167,18 @@ fn inspect(ms: u64, left: bool) -> Pose {
         280..560 | 1960..2240 => 5,
         560..840 | 2240..2520 => 6,
         2940..3360 => 3,
-        _ => return Pose::Sprite { row: 0, column: (ms / 420 % 6) as usize },
+        _ => {
+            return Pose::Sprite {
+                row: 0,
+                column: (ms / 420 % 6) as usize,
+            }
+        }
     };
     let index = if left { 16 - direction } else { direction };
-    Pose::Sprite { row: 4 + index / 8, column: index % 8 }
+    Pose::Sprite {
+        row: 4 + index / 8,
+        column: index % 8,
+    }
 }
 
 #[cfg(test)]
@@ -151,7 +186,12 @@ mod tests {
     use super::*;
 
     fn stage() -> Stage {
-        Stage { top_left: (0, 0), bottom_right: (1824, 936), corner: (1806, 926), scale: 1.0 }
+        Stage {
+            top_left: (0, 0),
+            bottom_right: (1824, 936),
+            corner: (1806, 926),
+            scale: 1.0,
+        }
     }
 
     #[test]

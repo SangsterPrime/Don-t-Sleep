@@ -11,7 +11,9 @@ const LOOK: &[usize] = &[10, 10, 11, 11, 12, 13, 14, 14, 15, 15];
 const SHIFT: &[usize] = &[16, 16, 17, 17, 17, 18, 19];
 const WIN: &[usize] = &[20, 20, 21, 22, 23, 24, 25, 26, 27, 27];
 const LOSE: &[usize] = &[28, 29, 30, 31, 32, 33, 34, 35, 35, 35];
-const SMOKE: &[usize] = &[36, 36, 37, 38, 38, 39, 39, 40, 41, 42, 43, 43, 44, 44, 45, 45];
+const SMOKE: &[usize] = &[
+    36, 36, 37, 38, 38, 39, 39, 40, 41, 42, 43, 43, 44, 44, 45, 45,
+];
 const YAWN: &[usize] = &[46, 46, 47, 47, 47, 46];
 const SLEEP: &[usize] = &[48, 49, 50, 51, 52, 53, 54, 55];
 
@@ -103,7 +105,9 @@ impl Lounge {
         let done = if self.clip == SLEEP {
             elapsed >= self.nap_ticks
         } else if self.clip == PLAY {
-            self.tick >= self.next_blink || self.tick >= self.next_reaction || self.tick >= self.next_nap
+            self.tick >= self.next_blink
+                || self.tick >= self.next_reaction
+                || self.tick >= self.next_nap
         } else {
             elapsed >= self.clip.len() as u64
         };
@@ -129,7 +133,9 @@ mod tests {
             let frame = pet.frame(ms);
             seen[frame] = true;
             assert_eq!(pet.frame(ms), frame);
-            if seen[48] && PLAY.contains(&frame) { woke = true; }
+            if seen[48] && PLAY.contains(&frame) {
+                woke = true;
+            }
         }
         assert!(seen.iter().all(|shown| *shown));
         assert!(woke);
@@ -138,7 +144,9 @@ mod tests {
     #[test]
     fn the_first_puff_plays_in_order_even_after_a_long_pause() {
         let mut pet = Lounge::new(0);
-        for tick in 0..=28 { pet.frame(tick * TICK_MS as u64); }
+        for tick in 0..=28 {
+            pet.frame(tick * TICK_MS as u64);
+        }
         assert_eq!(pet.frame(28 * TICK_MS as u64), SMOKE[0]);
         for (i, &frame) in SMOKE.iter().enumerate().skip(2) {
             assert_eq!(pet.frame((1000 + i as u64) * TICK_MS as u64), frame);

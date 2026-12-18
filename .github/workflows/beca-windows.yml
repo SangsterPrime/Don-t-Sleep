@@ -19,7 +19,7 @@ jobs:
       - name: Probar en Windows con versiones fijadas
         run: cargo test --locked
       - name: Revisar el código con Clippy
-        run: cargo clippy --locked --all-targets
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Mostrar diferencias de formato
         if: always()
         run: |
